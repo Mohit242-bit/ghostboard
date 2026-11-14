@@ -7,6 +7,7 @@
 #   ghost start <board>      (re)start ghostd and the bus drivers with a board file
 #   ghost stop               stop them
 #   ghost sh <command...>    run a command on the target
+#   ghost tty <command...>   the same, with a terminal (programs then print line by line)
 #   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
 #   ghost set <part> <key> <value>
 #   ghost state | log | parts
@@ -74,6 +75,9 @@ cmd_deploy() {
     tsh "mkdir -p $TDIR/boards $TDIR/samples" || die "target not reachable. Run: ghost up"
     # Stop running copies first: a busy executable cannot be replaced.
     cmd_stop
+    # Remove the old binaries first: a file that was just executing can stay
+    # busy for a moment, and unlinking does not need it to be idle.
+    tsh "cd $TDIR && rm -f ghostd i2c-ghost spi-ghost"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out/ghostd" "$out/i2c-ghost" "$out/spi-ghost" "root@127.0.0.1:$TDIR/" || die "copy failed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
     if ls "$out"/samples/* >/dev/null 2>&1; then
@@ -85,7 +89,7 @@ cmd_deploy() {
 # Stop the drivers before ghostd, then wait until all three are really gone.
 cmd_stop() {
     tsh "slay -f spi-ghost i2c-ghost >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
-         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -p ghostd -p i2c-ghost -p spi-ghost 2>/dev/null | grep -q ghost || break; sleep 0.2; done; true"
+         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e spi-ghost || break; sleep 0.2; done; true"
 }
 
 cmd_start() {
@@ -98,7 +102,7 @@ cmd_start() {
     tsh "cd $TDIR && (./ghostd -b boards/$board.conf >ghostd.log 2>&1 &) ; \
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/gpio/msg ] && break; sleep 0.2; done; \
          [ -e /dev/gpio/msg ] || { cat ghostd.log; exit 1; }; \
-         ./i2c-ghost --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; \
+         ./i2c-ghost -b 1 --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; \
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/i2c1 ] && [ -e /dev/io-spi/spi0/dev0 ] && break; sleep 0.2; done; \
          ls /dev/gpio/msg /dev/i2c1 /dev/io-spi/spi0/dev0 >/dev/null" \
         || { tsh "cd $TDIR && cat ghostd.log i2c.log spi.log 2>/dev/null"; die "start failed"; }
@@ -121,6 +125,7 @@ deploy) cmd_deploy ;;
 start) shift; cmd_start "$@" ;;
 stop) cmd_stop ;;
 sh) shift; tsh "$@" ;;
+tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;
 set) [ $# -eq 4 ] || die "usage: ghost set <part> <key> <value>"; api "/api/set?part=$2&key=$3&value=$4" ;;
 state) api /api/state; echo ;;

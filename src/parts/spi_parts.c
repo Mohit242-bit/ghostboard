@@ -21,7 +21,9 @@ typedef struct {
 static int max7219_init(gb_part_t *p)
 {
     max7219_t *s = p->state = calloc(1, sizeof *s);
-    return s ? 0 : -1;                  /* powers up in shutdown, all registers 0 */
+    if (!s) return -1;
+    s->shutdown = 1;                    /* datasheet: powers up in shutdown, display blank */
+    return 0;
 }
 
 static int max7219_xfer(gb_part_t *p, uint8_t *buf, size_t n)

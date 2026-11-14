@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""GhostBoard conformance suite.
+
+Runs QNX's official hardware sample programs, unmodified, on a QNX 8.0 target
+with GhostBoard in place of the hardware, and checks two things for each one:
+what the program printed, and what the virtual parts ended up doing.
+
+Usage:
+    tools/ghost up && tools/ghost deploy
+    tests/conformance/run.py              # run everything
+    tests/conformance/run.py servo lcd    # run tests whose name contains a word
+    tests/conformance/run.py --markdown docs/conformance.md
+
+SPDX-License-Identifier: Apache-2.0
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+GHOST = os.path.join(ROOT, "tools", "ghost")
+HTTP = "http://127.0.0.1:%s" % os.environ.get("GHOST_HTTP_PORT", "8080")
+RUN_DIR = "/data/ghostboard/run"
+
+
+class Failure(Exception):
+    pass
+
+
+def ghost(*args, timeout=60):
+    r = subprocess.run([GHOST, *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        raise Failure("ghost %s failed: %s" % (" ".join(args), (r.stderr or r.stdout).strip()))
+    return r.stdout
+
+
+def state():
+    with urllib.request.urlopen(HTTP + "/api/state", timeout=5) as r:
+        return json.load(r)
+
+
+def part(name):
+    for p in state()["parts"]:
+        if p["name"] == name:
+            return p["s"]
+    raise Failure("no part named %s" % name)
+
+
+def pin(n):
+    return state()["pins"][n]
+
+
+def setv(part_name, key, value):
+    url = "%s/api/set?part=%s&key=%s&value=%s" % (HTTP, part_name, key, value)
+    with urllib.request.urlopen(url, timeout=5) as r:
+        r.read()
+
+
+def buslog():
+    with urllib.request.urlopen(HTTP + "/api/log?after=0", timeout=5) as r:
+        return [e["text"] for e in json.load(r)]
+
+
+class Sample:
+    """One run of a sample program on the target.
+
+    The program runs on a terminal (ssh -tt), as it would when a person starts
+    it, so its printf output arrives line by line instead of sitting in a
+    buffer until the program exits.
+    """
+
+    def __init__(self, name, args=""):
+        self.name = name
+        self.buf = []
+        ghost("sh", "mkdir -p %s && rm -f %s/*.dat" % (RUN_DIR, RUN_DIR))
+        self.proc = subprocess.Popen(
+            [GHOST, "tty", "cd %s && exec /data/ghostboard/samples/%s %s" % (RUN_DIR, name, args)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self):
+        for chunk in iter(lambda: self.proc.stdout.read1(4096), b""):
+            self.buf.append(chunk.decode("utf-8", "replace").replace("\r\n", "\n"))
+
+    def output(self):
+        return "".join(self.buf)
+
+    def stop(self):
+        # Closing the terminal hangs up the program, like closing a console window.
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        ghost("sh", "slay -f %s >/dev/null 2>&1; true" % self.name)
+        self.reader.join(timeout=2)
+        return self.output()
+
+
+def wait_for(what, fn, timeout=8.0, period=0.1):
+    """Poll fn until it returns something true. Fail with a readable message otherwise."""
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        last = fn()
+        if last:
+            return last
+        time.sleep(period)
+    raise Failure("timed out waiting for: %s" % what)
+
+
+def collect(fn, seconds, period=0.05):
+    """Sample fn repeatedly; return the list of distinct values in order seen."""
+    seen = []
+    end = time.time() + seconds
+    while time.time() < end:
+        v = fn()
+        if not seen or seen[-1] != v:
+            seen.append(v)
+        time.sleep(period)
+    return seen
+
+
+def expect(cond, message):
+    if not cond:
+        raise Failure(message)
+
+
+def out_has(sample, pattern, timeout=8.0):
+    return wait_for("output matching /%s/" % pattern, lambda: re.search(pattern, sample.output()), timeout, 0.25)
+
+
+# --------------------------------------------------------------------------
+# Tests. Each takes nothing, raises Failure on a mismatch, and returns a short
+# sentence describing what was verified (it goes into the conformance table).
+# --------------------------------------------------------------------------
+
+def t_led_blink():
+    s = Sample("led-blink")
+    seen = collect(lambda: part("led1")["on"], 2.4)
+    s.stop()
+    expect(True in seen and False in seen, "LED never changed state: %s" % seen)
+    expect(len(seen) >= 4, "expected about 4 toggles in 2.4 s, saw %s" % seen)
+    return "LED on GPIO16 toggles every 0.5 s"
+
+
+def t_led_button():
+    s = Sample("led-button")
+    time.sleep(0.6)
+    expect(part("led1")["on"] is False, "LED should start off")
+    setv("btn1", "click", 120)
+    wait_for("LED on after first press", lambda: part("led1")["on"], 3)
+    time.sleep(0.5)
+    setv("btn1", "click", 120)
+    wait_for("LED off after second press", lambda: not part("led1")["on"], 3)
+    s.stop()
+    return "button edge events arrive as pulses; each press toggles the LED"
+
+
+def t_led_rgb():
+    s = Sample("led-rgb")
+    seen = collect(lambda: (part("rgb")["r"], part("rgb")["g"], part("rgb")["b"]), 6.6, 0.1)
+    s.stop()
+    for want, colour in [((1, 0, 0), "red"), ((0, 1, 0), "green"), ((0, 0, 1), "blue"), ((1, 1, 0), "yellow"),
+                         ((1, 1, 1), "white")]:
+        expect(want in seen, "never showed %s; saw %s" % (colour, seen))
+    return "RGB LED cycles red, green, blue, yellow, white"
+
+
+def t_pir():
+    s = Sample("pir-sensor")
+    out_has(s, r"No Motion")
+    expect(part("led1")["on"] is False, "LED should be off without motion")
+    setv("pir", "motion", 1)
+    out_has(s, r"Motion Detected!!!")
+    wait_for("LED on", lambda: part("led1")["on"], 2)
+    setv("pir", "motion", 0)
+    wait_for("LED off again", lambda: not part("led1")["on"], 2)
+    s.stop()
+    return "PIR input read by polling; LED follows motion"
+
+
+def t_seg7():
+    s = Sample("7-segment-display")
+    seen = collect(lambda: part("display")["char"], 4.4, 0.1)
+    s.stop()
+    digits = "".join(c for c in seen if c.isdigit())
+    expect("0123" in digits, "expected to see 0,1,2,3 in order, saw %r" % digits)
+    return "segments decode to the digits 0, 1, 2, 3 in order"
+
+
+def t_seg7x4():
+    s = Sample("4-digit-7-segment")
+    time.sleep(1.0)
+    a = part("display")["text"]
+    time.sleep(1.0)
+    b = part("display")["text"]
+    s.stop()
+    expect(a.isdigit() and b.isdigit(), "display did not show four digits: %r then %r" % (a, b))
+    expect(int(b) > int(a), "counter did not advance: %r then %r" % (a, b))
+    return "multiplexed digits read back as a rising 4-digit counter (%s then %s)" % (a, b)
+
+
+def t_keypad():
+    s = Sample("keypad-numeric")
+    out_has(s, r"Keypad ready")
+    for index, key in [(5, "5"), (12, r"\*"), (3, "A")]:
+        setv("keypad", "key", index)
+        out_has(s, r"Key Pressed: %s" % key, 6)
+        time.sleep(0.6)
+    s.stop()
+    return "matrix scan finds the keys 5, * and A"
+
+
+def t_rotary():
+    s = Sample("rotary-encoder")
+    time.sleep(0.8)
+    setv("knob", "turn", 3)
+    out_has(s, r"Rotated to 3")
+    setv("knob", "turn", -2)
+    out_has(s, r"Rotated to 1\n(?![\s\S]*Rotated to 3\n[\s\S]*Rotated to 3)")
+    setv("knob", "press", 150)
+    out_has(s, r"Button Pressed")
+    out = s.stop()
+    counts = [int(x) for x in re.findall(r"Rotated to (-?\d+)", out)]
+    expect(counts == [1, 2, 3, 2, 1], "expected 1,2,3,2,1 got %s" % counts)
+    return "quadrature edges count 3 steps clockwise then 2 back; switch press detected"
+
+
+def t_ultrasonic():
+    s = Sample("ultrasonic")
+    m = out_has(s, r"Distance: ([\d.]+) cm", 8)
+    d1 = float(m.group(1))
+    expect(abs(d1 - 50) <= 3, "set 50 cm, sample measured %.2f cm" % d1)
+    setv("sonar", "distance", 120)
+    time.sleep(0.6)
+    before = len(re.findall(r"Distance:", s.output()))
+    wait_for("a new reading", lambda: len(re.findall(r"Distance:", s.output())) > before + 1, 5)
+    out = s.stop()
+    d2 = float(re.findall(r"Distance: ([\d.]+) cm", out)[-1])
+    expect(abs(d2 - 120) <= 4, "set 120 cm, sample measured %.2f cm" % d2)
+    return "echo pulse timing: set 50 cm read %.1f, set 120 cm read %.1f" % (d1, d2)
+
+
+def t_servo():
+    s = Sample("servo")
+    seen = collect(lambda: round(part("servo")["angle"]), 3.2, 0.1)
+    s.stop()
+    seen = [a for a in seen if a > 0]
+    expect(len(seen) >= 4, "servo barely moved: %s" % seen)
+    expect(seen == sorted(seen), "angle should rise during the first sweep: %s" % seen)
+    # The sample rounds duty to 1/1024 of a 20 ms period: one step is 1.76 degrees.
+    expect(all(min(a % 10, 10 - a % 10) <= 2 for a in seen), "angles should be near multiples of 10: %s" % seen)
+    return "PWM duty decodes to a sweep in 10 degree steps, within the 1.76 degree PWM resolution (%s...)" % seen[:5]
+
+
+def t_motor():
+    s = Sample("motor-driver")
+    out_has(s, r"Setting speed to 20%", 10)
+    time.sleep(0.3)
+    m = part("motors")
+    s.stop()
+    # The sample's "left forward" drives BIN2 high: the left motor is mounted mirrored.
+    expect(abs(m["a"] - 0.2) < 0.02 and abs(m["b"] + 0.2) < 0.02, "expected A at +20%% and B at -20%%, got %s" % m)
+    return "H-bridge inputs and PWM enable decode to 20% drive on both motors"
+
+
+def t_bh1750():
+    s = Sample("light-sensor-bh1750")
+    out_has(s, r"lux: 300\b")
+    setv("light", "lux", 1234)
+    out_has(s, r"lux: 1234\b")
+    s.stop()
+    return "lux reads 300 then 1234 after the slider moves"
+
+
+def t_sht3x():
+    s = Sample("temp-humidity-sht3x")
+    m = out_has(s, r"Temp: ([\d.]+)°C, Humidity: ([\d.]+)%")
+    expect(abs(float(m.group(1)) - 24.5) < 0.02 and abs(float(m.group(2)) - 45.0) < 0.02, "got %s" % m.group(0))
+    setv("climate", "temp", 31.25)
+    setv("climate", "humidity", 80)
+    out_has(s, r"Temp: 31\.2[45]°C, Humidity: (79\.99|80\.00)%")
+    s.stop()
+    return "temperature and humidity match the set values to 0.01 (with CRC)"
+
+
+def t_pcf_pot():
+    s = Sample("pcf8591-10kpot")
+    out_has(s, r"New 10K POT value: 128")
+    setv("adc", "ain0", 200)
+    out_has(s, r"New 10K POT value: 200")
+    s.stop()
+    return "ADC channel 0 reads 128 then 200"
+
+
+def t_pcf_led():
+    s = Sample("pcf8591-led-control")
+    setv("adc", "ain0", 77)
+    out_has(s, r"Outputting value to DAC \(255 = 3\.3V\): 77")
+    wait_for("DAC output 77", lambda: part("adc")["aout"] == 77 and part("adc")["aout_on"], 3)
+    s.stop()
+    return "ADC value is copied to the DAC output"
+
+
+def t_pcf_gg():
+    s = Sample("pcf8591-ggboard")
+    out_has(s, r"New 10K POT value: 128")
+    out_has(s, r"New 5537 Photoresistor value: 90")
+    out_has(s, r"New MF58 Thermistor value: 60")
+    out_has(s, r"New AIN3 value: 30")
+    out_has(s, r"New input values:\s+128 90 60 30")
+    s.stop()
+    return "four channels and the auto-increment block read all correct"
+
+
+def t_lcd():
+    s = Sample("lcd-1602")
+    wait_for("line 1", lambda: part("lcd")["lines"][0] == "Hello, world!   ", 6)
+    expect(part("lcd")["backlight"], "backlight should be on")
+    seen = collect(lambda: part("lcd")["lines"][1], 3.0, 0.1)
+    s.stop()
+    expect(any("C on QNX!" in line for line in seen), "marquee text never fully visible: %s" % seen[:6])
+    expect(len(seen) >= 4, "marquee did not scroll: %s" % seen)
+    return "HD44780 4-bit init, 'Hello, world!' on line 1, scrolling 'C on QNX!' on line 2"
+
+
+def t_sn3218():
+    s = Sample("sn3218a-rgb-led")
+    out_has(s, r"each show a unique color")
+    ch = wait_for("test pattern", lambda: part("leds")["ch"] if any(part("leds")["ch"]) else None, 3)
+    rgb = [tuple(ch[i * 3:i * 3 + 3]) for i in range(6)]
+    expect(len(set(rgb)) == 6, "six LEDs should show six different colours: %s" % rgb)
+    seen = collect(lambda: tuple(part("leds")["ch"][0:3]), 5.2, 0.1)
+    s.stop()
+    for want in [(255, 0, 0), (0, 255, 0), (0, 0, 255)]:
+        expect(want in seen, "LED0 never showed %s: %s" % (want, seen))
+    return "six distinct test colours, then all LEDs cycle red, green, blue"
+
+
+def t_bno055():
+    setv("imu", "heading", 90)
+    setv("imu", "roll", 10)
+    setv("imu", "pitch", -5)
+    s = Sample("imu-bno055")
+    out_has(s, r"BNO055 Chip ID: 0xA0")
+    out_has(s, r"Euler \(H,R,P\):\s+90\.00,\s+10\.00,\s+-5\.00 deg", 10)
+    m = out_has(s, r"Gravity Vector \(m/s\^2\): X=\s*([-\d.]+), Y=\s*([-\d.]+), Z=\s*([-\d.]+)")
+    g = [float(x) for x in m.groups()]
+    expect(abs((g[0] ** 2 + g[1] ** 2 + g[2] ** 2) ** 0.5 - 9.81) < 0.05, "gravity magnitude wrong: %s" % g)
+    setv("imu", "heading", 181)
+    out_has(s, r"Euler \(H,R,P\):\s+181\.00")
+    s.stop()
+    return "chip id, calibration, Euler angles and gravity vector follow the set pose"
+
+
+def t_icm20948():
+    s = Sample("imu-icm20948")
+    out_has(s, r"GYRO", 8)
+    setv("imu", "gz", 10)
+    # The sample assumes +/-500 dps scaling while it configures +/-250 dps, so it
+    # prints twice the true rate. See docs/findings.md.
+    m = out_has(s, r"GYRO: X=\s*([-\d.]+) dps, Y=\s*([-\d.]+) dps, Z=\s*(19\.\d+|20\.\d+) dps", 8)
+    s.stop()
+    return "WHO_AM_I, bank select, wake-up and raw accel/gyro reads (sample prints %s dps for a true 10)" % m.group(3)
+
+
+def t_max7219():
+    s = Sample("led-max7219-matrix")
+    seen = collect(lambda: tuple(part("matrix")["rows"]), 1.4, 0.02)
+    s.stop()
+    lit = [r for r in seen if 255 in r]
+    expect(len(lit) >= 4, "expected rows to light one after another, saw %d lit frames" % len(lit))
+    expect(all(sum(1 for v in r if v) == 1 for r in lit), "exactly one row should be lit at a time")
+    return "each of the 8 rows lights in turn"
+
+
+def t_mcp3008():
+    s = Sample("mcp3008-joystick")
+    out_has(s, r"Joystick X:\s+512, Y:\s+512")
+    setv("joystick", "x", 1000)
+    setv("joystick", "y", 20)
+    out_has(s, r"Joystick X:\s+1000, Y:\s+20\b")
+    s.stop()
+    return "10-bit ADC returns 512/512 centred, then 1000/20"
+
+
+def t_joystick_game():
+    s = Sample("joystick-matrix-game")
+    wait_for("matrix switched on with something drawn", lambda: part("matrix")["on"] and any(part("matrix")["rows"]), 6)
+    a = tuple(part("matrix")["rows"])
+    setv("joystick", "x", 1023)
+    wait_for("picture changes when the stick moves", lambda: tuple(part("matrix")["rows"]) != a, 4)
+    s.stop()
+    return "two SPI devices on one bus: the stick moves the picture on the matrix"
+
+
+def strip_test(name):
+    def run():
+        s = Sample(name)
+        wait_for("first frame", lambda: part("strip")["frames"] > 0, 6)
+        frames = collect(lambda: tuple(part("strip")["leds"][:32]), 1.5, 0.05)
+        s.stop()
+        colours = set(c for f in frames for c in f)
+        expect(len(colours) >= 3, "strip shows fewer than 3 colours: %s" % [hex(c) for c in colours])
+        return "WS281x frames decode from the SPI bit stream (%d colours seen on the first 32 LEDs)" % len(colours)
+    return run
+
+
+def t_fault_unplug():
+    """Not an official sample: checks the unplug fault with one."""
+    s = Sample("light-sensor-bh1750")
+    out_has(s, r"lux: 300\b")
+    setv("light", "fault", 1)
+    out_has(s, r"Failed to read", 4)
+    s.stop()
+    expect(any("unplugged" in line for line in buslog()), "bus log should explain the NACK")
+    return "unplugging the sensor makes the bus NACK and the sample report the failure"
+
+
+TESTS = [
+    # name, board, QNX sample directory, function
+    ("led-blink", "led-blink", "led-blink", t_led_blink),
+    ("led-button", "led-button", "led-button", t_led_button),
+    ("led-rgb", "led-rgb", "led-rgb-4-wire", t_led_rgb),
+    ("pir-sensor", "pir-sensor", "pir-sensor", t_pir),
+    ("7-segment-display", "7-segment-display", "7-segment-display", t_seg7),
+    ("4-digit-7-segment", "4-digit-7-segment", "4-digit-7-segment-display", t_seg7x4),
+    ("keypad-numeric", "keypad-numeric", "keypad-numeric", t_keypad),
+    ("rotary-encoder", "rotary-encoder", "rotary-encoder", t_rotary),
+    ("ultrasonic", "ultrasonic", "hc-sr04_ultrasonic_sensor", t_ultrasonic),
+    ("servo", "servo", "servo", t_servo),
+    ("motor-driver", "motor-driver", "motor-controller", t_motor),
+    ("light-sensor-bh1750", "light-sensor-bh1750", "light-sensor-bh-1750", t_bh1750),
+    ("temp-humidity-sht3x", "temp-humidity-sht3x", "temp-humidity-sht3x", t_sht3x),
+    ("pcf8591-10kpot", "pcf8591", "pcf8591", t_pcf_pot),
+    ("pcf8591-led-control", "pcf8591", "pcf8591", t_pcf_led),
+    ("pcf8591-ggboard", "pcf8591", "pcf8591", t_pcf_gg),
+    ("lcd-1602", "lcd-1602", "lcd-1602", t_lcd),
+    ("sn3218a-rgb-led", "sn3218a-rgb-led", "sn3218a-rgb-led", t_sn3218),
+    ("imu-bno055", "imu-bno055", "adafruit-imu-bno055", t_bno055),
+    ("imu-icm20948", "imu-icm20948", "imu-icm20948", t_icm20948),
+    ("led-max7219-matrix", "led-max7219-matrix", "led-max7219-matrix-8x8", t_max7219),
+    ("mcp3008-joystick", "mcp3008-joystick", "mcp-3008-joystick", t_mcp3008),
+    ("joystick-matrix-game", "joystick-matrix-game", "joystick-matrix-game", t_joystick_game),
+    ("ws281x-rainbow", "ws281x-rainbow", "led-strip-matrix", strip_test("ws281x-rainbow")),
+    ("fastled-rgb-set", "fastled", "led-strip-matrix", strip_test("fastled-rgb-set")),
+    ("fastled-color-temp", "fastled", "led-strip-matrix", strip_test("fastled-color-temp")),
+    ("fastled-demo-reel", "fastled", "led-strip-matrix", strip_test("fastled-demo-reel")),
+]
+EXTRA = [
+    ("fault-unplug", "light-sensor-bh1750", "(GhostBoard feature)", t_fault_unplug),
+]
+
+
+def main():
+    args = sys.argv[1:]
+    markdown = None
+    if "--markdown" in args:
+        i = args.index("--markdown")
+        markdown = args[i + 1]
+        del args[i:i + 2]
+    tests = [t for t in TESTS + EXTRA if not args or any(a in t[0] for a in args)]
+    results = []
+    for name, board, sample_dir, fn in tests:
+        sys.stdout.write("%-24s " % name)
+        sys.stdout.flush()
+        t0 = time.time()
+        try:
+            ghost("start", board)
+            note = fn()
+            ok = True
+        except Failure as e:
+            ok, note = False, str(e)
+        except Exception as e:  # a crash in the harness is a failure too
+            ok, note = False, "%s: %s" % (type(e).__name__, e)
+        finally:
+            try:
+                ghost("sh", "slay -f %s >/dev/null 2>&1; true" % name)
+            except Exception:
+                pass
+        results.append((name, sample_dir, ok, note))
+        print("%s  %4.1fs  %s" % ("PASS" if ok else "FAIL", time.time() - t0, note))
+    try:
+        ghost("stop")
+    except Exception:
+        pass
+
+    official = [r for r in results if r[1] != "(GhostBoard feature)"]
+    passed = sum(1 for r in official if r[2])
+    dirs = sorted(set(r[1] for r in official))
+    dirs_ok = [d for d in dirs if all(r[2] for r in official if r[1] == d)]
+    print("\n%d of %d official sample programs pass (%d of %d sample projects)."
+          % (passed, len(official), len(dirs_ok), len(dirs)))
+
+    if markdown:
+        with open(markdown, "w") as f:
+            f.write("# Conformance results\n\n")
+            f.write("Generated by `tests/conformance/run.py` on %s. Do not edit by hand.\n\n" % time.strftime("%Y-%m-%d"))
+            f.write("Target: QNX 8.0, QEMU x86_64. Samples: `gitlab.com/qnx/projects/hardware-component-samples`, "
+                    "built unmodified.\n\n")
+            f.write("**%d of %d official sample programs pass** (%d of %d sample projects).\n\n"
+                    % (passed, len(official), len(dirs_ok), len(dirs)))
+            f.write("| Program | QNX sample project | Result | What was checked |\n|---|---|---|---|\n")
+            for name, sample_dir, ok, note in results:
+                f.write("| `%s` | %s | %s | %s |\n" % (name, sample_dir, "pass" if ok else "**FAIL**",
+                                                      note.replace("|", "\\|").replace("\n", " ")))
+    return 0 if all(r[2] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

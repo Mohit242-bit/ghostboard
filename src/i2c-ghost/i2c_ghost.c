@@ -9,7 +9,7 @@
  * simulated chips.
  *
  * Start it the way a real I2C driver is started, for example:
- *     i2c-ghost --u1          (registers /dev/i2c1)
+ *     i2c-ghost -b 1 --u1     (registers /dev/i2c1, presents itself as bus 1)
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -40,8 +40,9 @@ static int ghost_version_info(i2c_libversion_t *version)
     return 0;
 }
 
-/* Driver options come before "--"; the framework parses what follows it.
- *   -b <n>   bus number to present to ghostd (default: taken from --u<n>) */
+/* Driver options come first; the framework keeps its own (--u<unit>) and
+ * does not pass them on, so the bus number is given twice:
+ *   -b <n>   bus number to present to ghostd (default 0) */
 static void *ghost_init(int argc, char *argv[])
 {
     ghost_i2c_t *dev = calloc(1, sizeof *dev);
@@ -51,7 +52,6 @@ static void *ghost_init(int argc, char *argv[])
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-b") && i + 1 < argc) dev->bus = atoi(argv[++i]);
-        else if (!strncmp(argv[i], "--u", 3) && dev->bus < 0) dev->bus = atoi(argv[i] + 3);
     }
     if (dev->bus < 0) dev->bus = 0;
 

@@ -1,0 +1,383 @@
+/*
+ * Host unit tests for the GhostBoard core and part models.
+ * Plain C, no QNX: build and run with `make test`.
+ *
+ * Expected values come from the parts' datasheets, not from the models.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include "gb.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_checks, g_failed;
+static const char *g_test = "";
+
+#define CHECK(cond)                                                                      \
+    do {                                                                                 \
+        g_checks++;                                                                      \
+        if (!(cond)) { g_failed++; printf("  FAIL %s:%d [%s] %s\n", __FILE__, __LINE__, g_test, #cond); } \
+    } while (0)
+#define CHECK_NEAR(a, b, tol) CHECK(fabs((double)(a) - (double)(b)) <= (tol))
+
+uint8_t gb_crc8_sht(const uint8_t *d, size_t n);
+void gb_lcd_line(gb_part_t *p, int line, char out[17]);
+
+static gb_board_t *board(const char *text)
+{
+    char err[160] = "";
+    gb_board_t *b = gb_board_new();
+    if (gb_board_load_text(b, text, err, sizeof err)) { printf("  board error: %s\n", err); exit(1); }
+    return b;
+}
+
+static const char *json_of(gb_board_t *b, const char *name)
+{
+    static gb_buf_t buf;
+    gb_buf_reset(&buf);
+    gb_part_json(gb_part_find(b, name), &buf);
+    return buf.data;
+}
+
+static int has(const char *hay, const char *needle) { return strstr(hay, needle) != NULL; }
+
+/* ------------------------------------------------------------------ core */
+
+static int g_edges[8], g_edge_n;
+static void on_edge(void *arg, int pin, int level) { (void)arg; (void)pin; if (g_edge_n < 8) g_edges[g_edge_n++] = level; }
+
+static void test_pins_and_pulls(void)
+{
+    g_test = "pins";
+    gb_board_t *b = board("button name=b pin=20\n");
+    gb_app_set_func(b, 20, GB_FUNC_IN);
+    CHECK(gb_app_read(b, 20) == 0);                 /* floating, no pull: reads low */
+    gb_app_set_pud(b, 20, GB_PUD_UP);
+    CHECK(gb_app_read(b, 20) == 1);                 /* pull-up wins while the button is open */
+    g_edge_n = 0;
+    gb_board_set_edge_hook(b, on_edge, NULL);
+    gb_part_set(b, "b", "pressed", 1);
+    CHECK(gb_app_read(b, 20) == 0);                 /* pressed: shorted to ground */
+    gb_part_set(b, "b", "pressed", 0);
+    CHECK(gb_app_read(b, 20) == 1);
+    CHECK(g_edge_n == 2 && g_edges[0] == 0 && g_edges[1] == 1);     /* falling, then rising */
+    /* An output pin reads back what was written and raises no input edges. */
+    gb_app_set_func(b, 5, GB_FUNC_OUT);
+    gb_app_write(b, 5, 1);
+    CHECK(gb_app_read(b, 5) == 1 && g_edge_n == 2);
+    CHECK(gb_app_write(b, 99, 1) == -1);
+    gb_board_free(b);
+}
+
+static void test_timers_fire_in_order(void)
+{
+    g_test = "timers";
+    gb_board_t *b = board("button name=b pin=20\n");
+    gb_app_set_pud(b, 20, GB_PUD_UP);
+    gb_set_time(b, 1000);
+    gb_part_set(b, "b", "click", 100);              /* press now, release after 100 ms */
+    CHECK(gb_app_read(b, 20) == 0);
+    CHECK(gb_next_deadline(b) == 1000 + 100000000ULL);
+    gb_run_timers(b, 1000 + 99999999ULL);
+    CHECK(gb_app_read(b, 20) == 0);
+    gb_run_timers(b, 1000 + 100000000ULL);
+    CHECK(gb_app_read(b, 20) == 1);
+    CHECK(gb_next_deadline(b) == 0);
+    gb_board_free(b);
+}
+
+static void test_board_file_errors(void)
+{
+    g_test = "board file";
+    char err[160];
+    gb_board_t *b = gb_board_new();
+    CHECK(gb_board_load_text(b, "nosuchpart pin=1\n", err, sizeof err) == -1 && has(err, "unknown part type"));
+    CHECK(gb_board_load_text(b, "led name=a pin=1\nled name=a pin=2\n", err, sizeof err) == -1 && has(err, "duplicate"));
+    CHECK(gb_board_load_text(b, "led name=c\n", err, sizeof err) == -1);       /* missing pin */
+    CHECK(gb_board_load_text(b, "led name=d pin=77\n", err, sizeof err) == -1); /* no such pin */
+    CHECK(gb_board_load_text(b, "# comment only\n\n", err, sizeof err) == 0);
+    gb_board_free(b);
+}
+
+static void test_i2c_addressing_and_unplug(void)
+{
+    g_test = "i2c bus";
+    gb_board_t *b = board("bh1750 name=l addr=0x23 lux=100\n");
+    uint8_t op = 0x10, rx[2];
+    CHECK(gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0) == 0);
+    CHECK(gb_app_i2c(b, 1, 0x24, &op, 1, NULL, 0) == -1);   /* nothing at this address */
+    CHECK(gb_app_i2c(b, 0, 0x23, &op, 1, NULL, 0) == -1);   /* wrong bus */
+    CHECK(gb_part_set(b, "l", "fault", GB_FAULT_UNPLUGGED) == 0);
+    CHECK(gb_app_i2c(b, 1, 0x23, NULL, 0, rx, 2) == -1);
+    CHECK(gb_part_set(b, "l", "fault", GB_FAULT_NONE) == 0);
+    CHECK(gb_app_i2c(b, 1, 0x23, NULL, 0, rx, 2) == 0);
+    gb_board_free(b);
+}
+
+/* ------------------------------------------------------------ GPIO parts */
+
+static void test_led_and_pwm(void)
+{
+    g_test = "led";
+    gb_board_t *b = board("led name=l pin=18\n");
+    CHECK(has(json_of(b, "l"), "\"on\":false"));
+    gb_app_set_func(b, 18, GB_FUNC_OUT);
+    gb_app_write(b, 18, 1);
+    CHECK(has(json_of(b, "l"), "\"on\":true"));
+    gb_app_pwm_setup(b, 18, 1000, 1024);
+    gb_app_pwm_duty(b, 18, 256);
+    CHECK(has(json_of(b, "l"), "\"brightness\":0.250"));
+    gb_board_free(b);
+}
+
+static void test_keypad_matrix(void)
+{
+    g_test = "keypad";
+    gb_board_t *b = board("keypad name=k r1=18 r2=23 r3=24 r4=25 c1=12 c2=16 c3=20 c4=21\n");
+    static const int rows[4] = { 18, 23, 24, 25 }, cols[4] = { 12, 16, 20, 21 };
+    for (int i = 0; i < 4; i++) {
+        gb_app_set_func(b, rows[i], GB_FUNC_OUT);
+        gb_app_write(b, rows[i], 1);
+        gb_app_set_func(b, cols[i], GB_FUNC_IN);
+        gb_app_set_pud(b, cols[i], GB_PUD_UP);
+    }
+    gb_part_set(b, "k", "hold", 6);                 /* row 1, column 2 */
+    int hits = 0, hit_r = -1, hit_c = -1;
+    for (int r = 0; r < 4; r++) {
+        gb_app_write(b, rows[r], 0);
+        for (int c = 0; c < 4; c++)
+            if (gb_app_read(b, cols[c]) == 0) { hits++; hit_r = r; hit_c = c; }
+        gb_app_write(b, rows[r], 1);
+    }
+    CHECK(hits == 1 && hit_r == 1 && hit_c == 2);
+    gb_board_free(b);
+}
+
+static void test_hcsr04_echo_width(void)
+{
+    g_test = "hcsr04";
+    gb_board_t *b = board("hcsr04 name=s trig=13 echo=25 distance=100\n");
+    gb_app_set_func(b, 13, GB_FUNC_OUT);
+    gb_app_set_func(b, 25, GB_FUNC_IN);
+    gb_set_time(b, 1);
+    gb_app_write(b, 13, 1);
+    gb_app_write(b, 13, 0);                         /* trigger pulse ends: measurement starts */
+    uint64_t rise = gb_next_deadline(b);
+    gb_run_timers(b, rise);
+    CHECK(gb_app_read(b, 25) == 1);
+    uint64_t fall = gb_next_deadline(b);
+    gb_run_timers(b, fall);
+    CHECK(gb_app_read(b, 25) == 0);
+    CHECK_NEAR((double)(fall - rise) / 1000.0, 5800.0, 1.0);    /* 58 us per cm, 100 cm */
+    gb_board_free(b);
+}
+
+static void test_rotary_quadrature(void)
+{
+    g_test = "rotary";
+    gb_board_t *b = board("rotary name=r clk=17 dt=18 sw=27 bounce=0\n");
+    gb_app_set_pud(b, 17, GB_PUD_UP);
+    gb_app_set_pud(b, 18, GB_PUD_UP);
+    gb_part_set(b, "r", "turn", 1);                 /* clockwise: DT closes before CLK */
+    CHECK(gb_app_read(b, 18) == 0 && gb_app_read(b, 17) == 1);
+    gb_run_timers(b, gb_next_deadline(b));
+    CHECK(gb_app_read(b, 18) == 0 && gb_app_read(b, 17) == 0);
+    gb_run_timers(b, gb_next_deadline(b));
+    gb_run_timers(b, gb_next_deadline(b));
+    CHECK(gb_app_read(b, 18) == 1 && gb_app_read(b, 17) == 1);
+    CHECK(has(json_of(b, "r"), "\"position\":1"));
+    gb_board_free(b);
+}
+
+static void test_servo_angle(void)
+{
+    g_test = "servo";
+    gb_board_t *b = board("servo name=s pin=18\n");
+    gb_app_pwm_setup(b, 18, 50, 1024);
+    gb_app_pwm_duty(b, 18, 77);                     /* 7.52 % of 20 ms = 1.504 ms: centre */
+    CHECK(has(json_of(b, "s"), "\"angle\":90."));
+    gb_board_free(b);
+}
+
+/* ------------------------------------------------------------- I2C parts */
+
+static void test_bh1750(void)
+{
+    g_test = "bh1750";
+    gb_board_t *b = board("bh1750 name=l addr=0x23 lux=1000\n");
+    uint8_t rx[2], op;
+    CHECK(gb_app_i2c(b, 1, 0x23, NULL, 0, rx, 2) == 0 && rx[0] == 0 && rx[1] == 0);    /* powered down */
+    op = 0x10;                                      /* continuous H-resolution: 1.2 counts per lux */
+    gb_app_i2c(b, 1, 0x23, &op, 1, rx, 2);
+    CHECK((rx[0] << 8 | rx[1]) == 1200);
+    op = 0x11;                                      /* H-resolution mode 2: 2.4 counts per lux */
+    gb_app_i2c(b, 1, 0x23, &op, 1, rx, 2);
+    CHECK((rx[0] << 8 | rx[1]) == 2400);
+    op = 0x99;
+    CHECK(gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0) == -1);   /* not an opcode */
+    gb_board_free(b);
+}
+
+static void test_sht3x(void)
+{
+    g_test = "sht3x";
+    /* Datasheet section 4.12: CRC of 0xBEEF is 0x92. */
+    CHECK(gb_crc8_sht((const uint8_t[]){ 0xBE, 0xEF }, 2) == 0x92);
+    gb_board_t *b = board("sht3x name=c addr=0x44 temp=25 humidity=50\n");
+    uint8_t rx[6];
+    CHECK(gb_app_i2c(b, 1, 0x44, NULL, 0, rx, 6) == -1);    /* nothing measured yet: NACK */
+    CHECK(gb_app_i2c(b, 1, 0x44, (const uint8_t[]){ 0x2C, 0x06 }, 2, NULL, 0) == 0);
+    CHECK(gb_app_i2c(b, 1, 0x44, NULL, 0, rx, 6) == 0);
+    double t = -45.0 + 175.0 * (rx[0] << 8 | rx[1]) / 65535.0;
+    double h = 100.0 * (rx[3] << 8 | rx[4]) / 65535.0;
+    CHECK_NEAR(t, 25.0, 0.01);
+    CHECK_NEAR(h, 50.0, 0.01);
+    CHECK(rx[2] == gb_crc8_sht(rx, 2) && rx[5] == gb_crc8_sht(rx + 3, 2));
+    CHECK(gb_app_i2c(b, 1, 0x44, NULL, 0, rx, 6) == -1);    /* single shot: one result only */
+    gb_board_free(b);
+}
+
+static void test_pcf8591_previous_conversion(void)
+{
+    g_test = "pcf8591";
+    gb_board_t *b = board("pcf8591 name=a addr=0x48 ain0=11 ain1=22 ain2=33 ain3=44\n");
+    uint8_t rx[4], ctl = 0x41;
+    gb_app_i2c(b, 1, 0x48, &ctl, 1, rx, 1);
+    CHECK(rx[0] == 0x80);                           /* first byte after power-on */
+    gb_app_i2c(b, 1, 0x48, &ctl, 1, rx, 1);
+    CHECK(rx[0] == 22);                             /* now the channel-1 conversion */
+    ctl = 0x44;                                     /* auto-increment from channel 0 */
+    gb_app_i2c(b, 1, 0x48, &ctl, 1, rx, 4);
+    CHECK(rx[0] == 22 && rx[1] == 11 && rx[2] == 22 && rx[3] == 33);
+    gb_board_free(b);
+}
+
+static void lcd_nibble(gb_board_t *b, uint8_t nib, int rs)
+{
+    uint8_t v = (uint8_t)(nib << 4 | 0x08 | (rs ? 1 : 0));
+    uint8_t seq[3] = { v, v | 0x04, v };            /* E low, E high, E low */
+    gb_app_i2c(b, 1, 0x27, seq, 3, NULL, 0);
+}
+
+static void lcd_byte(gb_board_t *b, uint8_t v, int rs) { lcd_nibble(b, v >> 4, rs); lcd_nibble(b, v & 0x0F, rs); }
+
+static void test_lcd1602(void)
+{
+    g_test = "lcd1602";
+    gb_board_t *b = board("lcd1602 name=d addr=0x27\n");
+    gb_app_i2c(b, 1, 0x27, (const uint8_t[]){ 0x08 }, 1, NULL, 0);
+    /* HD44780 datasheet figure 24: initialising by instruction, 4-bit. */
+    lcd_nibble(b, 0x3, 0); lcd_nibble(b, 0x3, 0); lcd_nibble(b, 0x3, 0); lcd_nibble(b, 0x2, 0);
+    lcd_byte(b, 0x28, 0);       /* two lines */
+    lcd_byte(b, 0x0C, 0);       /* display on */
+    lcd_byte(b, 0x01, 0);       /* clear */
+    lcd_byte(b, 0x80, 0);       /* line 1, column 0 */
+    lcd_byte(b, 'Q', 1); lcd_byte(b, 'N', 1); lcd_byte(b, 'X', 1);
+    lcd_byte(b, 0xC0 | 2, 0);   /* line 2, column 2 */
+    lcd_byte(b, '8', 1);
+    char l0[17], l1[17];
+    gb_lcd_line(gb_part_find(b, "d"), 0, l0);
+    gb_lcd_line(gb_part_find(b, "d"), 1, l1);
+    CHECK(!strcmp(l0, "QNX             "));
+    CHECK(!strcmp(l1, "  8             "));
+    CHECK(has(json_of(b, "d"), "\"backlight\":true"));
+    gb_board_free(b);
+}
+
+static void test_bno055(void)
+{
+    g_test = "bno055";
+    gb_board_t *b = board("bno055 name=i addr=0x28\n");
+    uint8_t rx[8], reg = 0x00;
+    gb_app_i2c(b, 1, 0x28, &reg, 1, rx, 1);
+    CHECK(rx[0] == 0xA0);
+    gb_part_set(b, "i", "heading", 45);
+    reg = 0x1A;
+    gb_app_i2c(b, 1, 0x28, &reg, 1, rx, 2);
+    CHECK(rx[0] == 0 && rx[1] == 0);                /* config mode: no fusion data */
+    gb_app_i2c(b, 1, 0x28, (const uint8_t[]){ 0x3D, 0x0C }, 2, NULL, 0);    /* NDOF */
+    gb_app_i2c(b, 1, 0x28, &reg, 1, rx, 2);
+    CHECK((int16_t)(rx[0] | rx[1] << 8) == 45 * 16);    /* 16 LSB per degree */
+    reg = 0x2E;                                     /* gravity vector, level: (0, 0, 9.81) */
+    gb_app_i2c(b, 1, 0x28, &reg, 1, rx, 6);
+    CHECK_NEAR((int16_t)(rx[4] | rx[5] << 8) / 100.0, 9.81, 0.01);
+    gb_board_free(b);
+}
+
+static void test_icm20948(void)
+{
+    g_test = "icm20948";
+    gb_board_t *b = board("icm20948 name=i addr=0x69\n");
+    uint8_t rx[6], reg = 0x00;
+    gb_app_i2c(b, 1, 0x69, &reg, 1, rx, 1);
+    CHECK(rx[0] == 0xEA);
+    reg = 0x2D;
+    gb_app_i2c(b, 1, 0x69, &reg, 1, rx, 6);
+    CHECK(rx[4] == 0 && rx[5] == 0);                /* asleep after reset */
+    gb_app_i2c(b, 1, 0x69, (const uint8_t[]){ 0x06, 0x01 }, 2, NULL, 0);    /* wake */
+    gb_app_i2c(b, 1, 0x69, &reg, 1, rx, 6);
+    CHECK((int16_t)(rx[4] << 8 | rx[5]) == 16384);  /* 1 g on Z at +/-2 g full scale */
+    gb_app_i2c(b, 1, 0x69, (const uint8_t[]){ 0x7F, 0x20 }, 2, NULL, 0);    /* bank 2 */
+    reg = 0x00;
+    gb_app_i2c(b, 1, 0x69, &reg, 1, rx, 1);
+    CHECK(rx[0] != 0xEA);                           /* WHO_AM_I lives in bank 0 only */
+    gb_board_free(b);
+}
+
+/* ------------------------------------------------------------- SPI parts */
+
+static void test_mcp3008_bit_positions(void)
+{
+    g_test = "mcp3008";
+    gb_board_t *b = board("mcp3008 name=j spi=0.0\n");
+    gb_part_set(b, "j", "ch3", 0x2A5);
+    /* Datasheet figure 6-1: 0x01, then (single | channel) << 4, then a don't-care byte. */
+    uint8_t buf[3] = { 0x01, (uint8_t)((0x08 | 3) << 4), 0x00 };
+    gb_app_spi(b, 0, 0, buf, 3);
+    CHECK(((buf[1] & 0x03) << 8 | buf[2]) == 0x2A5);
+    CHECK((buf[1] & 0x04) == 0);                    /* the null bit */
+    gb_board_free(b);
+}
+
+static void test_max7219(void)
+{
+    g_test = "max7219";
+    gb_board_t *b = board("max7219 name=m spi=0.0\n");
+    uint8_t f[2];
+    f[0] = 0x01; f[1] = 0xAA; gb_app_spi(b, 0, 0, f, 2);
+    CHECK(has(json_of(b, "m"), "\"on\":false"));    /* still in shutdown */
+    f[0] = 0x0B; f[1] = 0x07; gb_app_spi(b, 0, 0, f, 2);
+    f[0] = 0x0C; f[1] = 0x01; gb_app_spi(b, 0, 0, f, 2);
+    CHECK(has(json_of(b, "m"), "\"rows\":[170,0,0,0,0,0,0,0]"));
+    gb_board_free(b);
+}
+
+static void test_ws281x_decode(void)
+{
+    g_test = "ws281x";
+    gb_board_t *b = board("ws281x name=s spi=0.0 count=2 order=grb\n");
+    uint8_t buf[44 + 48 + 8];
+    memset(buf, 0, sizeof buf);
+    const uint8_t wire[6] = { 0x10, 0xFF, 0x00, 0x00, 0x00, 0x80 };     /* LED0 G,R,B then LED1 G,R,B */
+    for (int i = 0; i < 6; i++)
+        for (int bit = 0; bit < 8; bit++) buf[44 + i * 8 + bit] = wire[i] >> (7 - bit) & 1 ? 0xFC : 0xC0;
+    gb_app_spi(b, 0, 0, buf, sizeof buf);
+    CHECK(has(json_of(b, "s"), "\"leds\":[16715776,128]"));     /* 0xFF1000 and 0x000080 */
+    gb_board_free(b);
+}
+
+int main(void)
+{
+    static void (*const tests[])(void) = {
+        test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
+        test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
+        test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode,
+    };
+    for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
+    printf("%d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

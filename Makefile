@@ -1,0 +1,71 @@
+# GhostBoard build.
+#
+#   make            build the QNX binaries (needs the QNX SDP 8.0 environment)
+#   make test       build and run the host unit tests (plain gcc, no QNX needed)
+#   make samples    build QNX's official hardware samples, unmodified
+#   make clean
+#
+# Before the first QNX build:   source ~/qnx800/qnxsdp-env.sh
+#                               tools/fetch-third-party.sh
+#
+# SPDX-License-Identifier: Apache-2.0
+
+ARCH    ?= x86_64
+OUT     := build/$(ARCH)
+HOSTOUT := build/host
+GEN     := build/gen
+HCS     := third_party/hcs
+
+QCC     := qcc -Vgcc_nto$(ARCH)
+CFLAGS  := -std=gnu11 -O2 -g -Wall -Wextra -Werror -Iinclude
+QINC    := -I$(HCS)/common/system/gpio
+
+CORE_SRC  := $(wildcard src/core/*.c) $(wildcard src/parts/*.c)
+CORE_OBJ  := $(patsubst src/%.c,$(OUT)/obj/%.o,$(CORE_SRC))
+GHOSTD_SRC := $(wildcard src/ghostd/*.c)
+GHOSTD_OBJ := $(patsubst src/%.c,$(OUT)/obj/%.o,$(GHOSTD_SRC)) $(OUT)/obj/web_index.o
+
+.PHONY: all test samples clean check-env
+all: check-env $(OUT)/ghostd $(OUT)/i2c-ghost $(OUT)/spi-ghost
+
+check-env:
+	@test -n "$$QNX_HOST" || { echo "QNX environment not set. Run: source ~/qnx800/qnxsdp-env.sh"; exit 1; }
+	@test -f $(HCS)/common/system/gpio/sys/rpi_gpio.h || { echo "Missing third-party headers. Run: tools/fetch-third-party.sh"; exit 1; }
+
+$(OUT)/obj/%.o: src/%.c include/gb.h include/gb_ipc.h
+	@mkdir -p $(dir $@)
+	$(QCC) $(CFLAGS) $(QINC) -c $< -o $@
+
+# The bench page is compiled into ghostd so the target needs one file, not a web root.
+$(GEN)/web_index.c: web/index.html tools/embed.sh
+	@mkdir -p $(GEN)
+	tools/embed.sh web/index.html gb_web_index > $@
+
+$(OUT)/obj/web_index.o: $(GEN)/web_index.c
+	@mkdir -p $(dir $@)
+	$(QCC) $(CFLAGS) -c $< -o $@
+
+$(OUT)/ghostd: $(CORE_OBJ) $(GHOSTD_OBJ)
+	$(QCC) -o $@ $^ -lsocket -lm
+
+# The DDK libraries carry main(): each driver is its own process, as on real hardware.
+$(OUT)/i2c-ghost: $(OUT)/obj/i2c-ghost/i2c_ghost.o
+	$(QCC) -o $@ $^ -li2c-master -lsecpol
+
+$(OUT)/spi-ghost: $(OUT)/obj/spi-ghost/spi_ghost.o
+	$(QCC) -o $@ $^ -lio-spi -lsecpol -lslog2
+
+samples: check-env
+	tools/build-samples.sh $(ARCH)
+
+# Host tests: the core and every part model, compiled natively.
+HOST_CFLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -Iinclude -fsanitize=address,undefined
+test: $(HOSTOUT)/test_parts
+	$(HOSTOUT)/test_parts
+
+$(HOSTOUT)/test_parts: tests/host/test_parts.c $(CORE_SRC) include/gb.h
+	@mkdir -p $(HOSTOUT)
+	gcc $(HOST_CFLAGS) -o $@ tests/host/test_parts.c $(CORE_SRC) -lm
+
+clean:
+	rm -rf build

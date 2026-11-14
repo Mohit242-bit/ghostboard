@@ -1,0 +1,4 @@
+<!doctype html><html><head><meta charset="utf-8"><title>GhostBoard</title></head>
+<body><h1>GhostBoard</h1><pre id="s"></pre>
+<script>new EventSource('/api/events').onmessage=e=>{document.getElementById('s').textContent=JSON.stringify(JSON.parse(e.data),null,1)}</script>
+</body></html>

@@ -1,0 +1,130 @@
+#!/bin/bash
+# ghost: drive a GhostBoard development target from the host.
+#
+#   ghost up                 build the QNX image if needed and boot it in QEMU
+#   ghost down               stop the VM
+#   ghost deploy             copy binaries, boards and samples to the target
+#   ghost start <board>      (re)start ghostd and the bus drivers with a board file
+#   ghost stop               stop them
+#   ghost sh <command...>    run a command on the target
+#   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
+#   ghost set <part> <key> <value>
+#   ghost state | log | parts
+#
+# The VM's SSH and bench ports are forwarded to 127.0.0.1 only.
+#
+# SPDX-License-Identifier: Apache-2.0
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEV="$ROOT/.dev"
+IMG="$DEV/image"
+KEY="$DEV/id_ed25519"
+ARCH="${ARCH:-x86_64}"
+SSH_PORT="${GHOST_SSH_PORT:-2222}"
+HTTP_PORT="${GHOST_HTTP_PORT:-8080}"
+TDIR=/data/ghostboard
+SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=5)
+
+die() { echo "ghost: $*" >&2; exit 1; }
+need_env() { [ -n "${QNX_HOST:-}" ] || die "QNX environment not set. Run: source ~/qnx800/qnxsdp-env.sh"; }
+tsh() { ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@"; }
+api() { curl -fsS --max-time 5 "http://127.0.0.1:$HTTP_PORT$1"; }
+
+cmd_up() {
+    need_env
+    mkdir -p "$DEV"
+    [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C ghostboard-dev -f "$KEY"
+    if [ ! -f "$IMG/output/disk-qemu.vmdk" ]; then
+        echo "Building the QNX 8.0 image (first run only)..."
+        mkdir -p "$IMG"
+        (cd "$IMG" && mkqnximage --type=qemu --arch="$ARCH" --ssh-ident="$KEY.pub" --noprompt --build >"$DEV/image.log" 2>&1) \
+            || die "mkqnximage failed, see $DEV/image.log"
+    fi
+    if [ -f "$DEV/qemu.pid" ] && kill -0 "$(cat "$DEV/qemu.pid")" 2>/dev/null; then
+        echo "VM already running."
+    else
+        local accel="-cpu max"
+        [ -w /dev/kvm ] && accel="-enable-kvm -cpu host"
+        # shellcheck disable=SC2086
+        (cd "$IMG" && nohup qemu-system-x86_64 $accel -smp 2 -m 1G \
+            -pidfile "$DEV/qemu.pid" -kernel output/ifs.bin \
+            -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
+            -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22,hostfwd=tcp:127.0.0.1:$HTTP_PORT-:8080" \
+            -device virtio-net-pci,netdev=net0 \
+            -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+            -nographic -serial "file:$DEV/serial.log" >"$DEV/qemu.out" 2>&1 &)
+    fi
+    for _ in $(seq 1 60); do
+        # While the guest boots, QEMU accepts the connection but nothing answers:
+        # bound the whole attempt, not just the TCP connect.
+        if timeout 6 ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 true </dev/null 2>/dev/null; then echo "Target is up (ssh 127.0.0.1:$SSH_PORT, bench http://127.0.0.1:$HTTP_PORT/)."; return 0; fi
+        sleep 1
+    done
+    die "target did not answer on ssh; see $DEV/serial.log"
+}
+
+cmd_down() {
+    [ -f "$DEV/qemu.pid" ] && kill "$(cat "$DEV/qemu.pid")" 2>/dev/null && echo "VM stopped."
+    rm -f "$DEV/qemu.pid"
+}
+
+cmd_deploy() {
+    local out="$ROOT/build/$ARCH"
+    [ -x "$out/ghostd" ] || die "nothing built. Run: make"
+    tsh "mkdir -p $TDIR/boards $TDIR/samples" || die "target not reachable. Run: ghost up"
+    # Stop running copies first: a busy executable cannot be replaced.
+    cmd_stop
+    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out/ghostd" "$out/i2c-ghost" "$out/spi-ghost" "root@127.0.0.1:$TDIR/" || die "copy failed"
+    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
+    if ls "$out"/samples/* >/dev/null 2>&1; then
+        scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out"/samples/* "root@127.0.0.1:$TDIR/samples/" || die "copy failed"
+    fi
+    echo "Deployed to $TDIR."
+}
+
+# Stop the drivers before ghostd, then wait until all three are really gone.
+cmd_stop() {
+    tsh "slay -f spi-ghost i2c-ghost >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -p ghostd -p i2c-ghost -p spi-ghost 2>/dev/null | grep -q ghost || break; sleep 0.2; done; true"
+}
+
+cmd_start() {
+    local board="${1:-}"
+    [ -n "$board" ] || die "usage: ghost start <board name or file>"
+    board="$(basename "$board" .conf)"
+    cmd_stop
+    tsh "cd $TDIR && test -f boards/$board.conf" || die "no such board on target: $board (did you run 'ghost deploy'?)"
+    # ghostd first, then the bus drivers, which look it up by name.
+    tsh "cd $TDIR && (./ghostd -b boards/$board.conf >ghostd.log 2>&1 &) ; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/gpio/msg ] && break; sleep 0.2; done; \
+         [ -e /dev/gpio/msg ] || { cat ghostd.log; exit 1; }; \
+         ./i2c-ghost --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/i2c1 ] && [ -e /dev/io-spi/spi0/dev0 ] && break; sleep 0.2; done; \
+         ls /dev/gpio/msg /dev/i2c1 /dev/io-spi/spi0/dev0 >/dev/null" \
+        || { tsh "cd $TDIR && cat ghostd.log i2c.log spi.log 2>/dev/null"; die "start failed"; }
+    echo "GhostBoard running with board '$board'."
+}
+
+cmd_run() {
+    local sample="${1:-}" secs="${2:-3}"
+    [ -n "$sample" ] || die "usage: ghost run <sample> [seconds]"
+    # Run in a scratch directory; stop it after the given time; show what it printed.
+    tsh "mkdir -p /data/ghostboard/run && cd /data/ghostboard/run && \
+         ($TDIR/samples/$sample >out.txt 2>&1 & echo \$! >pid) ; sleep $secs; \
+         kill \$(cat pid) 2>/dev/null; sleep 0.2; kill -9 \$(cat pid) 2>/dev/null; cat out.txt"
+}
+
+case "${1:-}" in
+up) cmd_up ;;
+down) cmd_down ;;
+deploy) cmd_deploy ;;
+start) shift; cmd_start "$@" ;;
+stop) cmd_stop ;;
+sh) shift; tsh "$@" ;;
+run) shift; cmd_run "$@" ;;
+set) [ $# -eq 4 ] || die "usage: ghost set <part> <key> <value>"; api "/api/set?part=$2&key=$3&value=$4" ;;
+state) api /api/state; echo ;;
+log) api "/api/log?after=${2:-0}"; echo ;;
+parts) api /api/parts; echo ;;
+*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

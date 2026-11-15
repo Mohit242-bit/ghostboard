@@ -1,4 +1,184 @@
-<!doctype html><html><head><meta charset="utf-8"><title>GhostBoard</title></head>
-<body><h1>GhostBoard</h1><pre id="s"></pre>
-<script>new EventSource('/api/events').onmessage=e=>{document.getElementById('s').textContent=JSON.stringify(JSON.parse(e.data),null,1)}</script>
-</body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GhostBoard bench</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#16181d;--mute:#667085;--line:#dde1e7;--accent:#0b7a5c;--bad:#c62828;--pin0:#cfd4dc;--lcd:#b7d26a;--lcdink:#1d2b06}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--mute:#98a2b3;--line:#2a2f38;--accent:#38c79b;--bad:#ef5350;--pin0:#343a45;--lcd:#9bbf45;--lcdink:#16220a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;padding:14px 16px 6px}
+h1{font-size:18px;margin:0}
+#status{color:var(--mute);font-size:12px}
+#status.off{color:var(--bad)}
+main{padding:8px 16px 24px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr);max-width:1200px;margin:0 auto}
+@media (min-width:900px){main{grid-template-columns:minmax(0,1fr) 340px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 8px;font-weight:600}
+#parts{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.part{position:relative}
+.part.unplugged{opacity:.5}
+.part .name{font-weight:600}
+.part .meta{color:var(--mute);font-size:12px;margin-bottom:8px}
+.part .body{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:60px;justify-content:center}
+.plug{position:absolute;top:10px;right:10px;font-size:11px;border:1px solid var(--line);background:none;color:var(--mute);border-radius:6px;padding:2px 6px;cursor:pointer}
+.led{width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--pin0);transition:background .05s,box-shadow .05s}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center}
+button.key{min-width:40px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer;touch-action:manipulation}
+button.key:active,button.key.down{background:var(--accent);color:#fff}
+label.sl{display:grid;grid-template-columns:70px 1fr 56px;gap:6px;align-items:center;width:100%;font-size:12px}
+label.sl output{text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.lcd{background:var(--lcd);color:var(--lcdink);font:16px/1.25 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;border-radius:6px;white-space:pre;letter-spacing:1px;border:3px solid #2b2f36}
+.lcd.dark{filter:brightness(.55)}
+.grid{display:grid;gap:2px}
+.grid i{display:block;width:100%;aspect-ratio:1;border-radius:50%;background:var(--pin0)}
+.big{font:600 22px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.pad{width:120px;height:120px;border:1px solid var(--line);border-radius:10px;position:relative;background:var(--bg);touch-action:none}
+.pad b{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;background:var(--accent)}
+#pins{display:grid;grid-template-columns:repeat(14,1fr);gap:4px}
+.pin{border-radius:6px;background:var(--pin0);text-align:center;font:11px ui-monospace,Menlo,monospace;padding:4px 0;color:var(--mute)}
+.pin.hi{background:var(--accent);color:#fff}
+.pin small{display:block;font-size:9px;opacity:.85}
+#log{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;height:420px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+#log div{border-bottom:1px solid var(--line);padding:2px 0}
+#log .t{color:var(--mute)}
+#log .why{color:var(--accent)}
+.side{display:grid;gap:14px;align-content:start}
+svg text{fill:var(--mute);font-size:10px}
+</style>
+</head>
+<body>
+<header><h1>GhostBoard <span id="title"></span></h1><span id="status" class="off">connecting…</span></header>
+<main>
+  <div class="side">
+    <section class="card"><h2>GPIO header (BCM numbers)</h2><div id="pins"></div></section>
+    <section id="parts"></section>
+  </div>
+  <div class="side">
+    <section class="card"><h2>Bus traffic, explained</h2><div id="log"></div></section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const send = (part, key, value) => fetch(`/api/set?part=${encodeURIComponent(part)}&key=${key}&value=${value}`).catch(() => {});
+const hex = n => "#" + (n >>> 0).toString(16).padStart(6, "0");
+const SEG = ["M12 6h28", "M42 8v24", "M42 36v24", "M12 62h28", "M10 36v24", "M10 8v24", "M12 34h28"];
+function segSvg(mask) {
+  let s = `<svg viewBox="0 0 60 68" width="46" height="52">`;
+  SEG.forEach((d, i) => s += `<path d="${d}" stroke="${mask >> i & 1 ? "#e53935" : "var(--pin0)"}" stroke-width="6" stroke-linecap="round" fill="none"/>`);
+  return s + `<circle cx="52" cy="62" r="3.5" fill="${mask & 128 ? "#e53935" : "var(--pin0)"}"/></svg>`;
+}
+function slider(part, key, label, min, max, step, unit) {
+  const l = el("label", "sl", `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`);
+  const inp = $("input", l), out = $("output", l);
+  inp.oninput = () => { out.textContent = inp.value + unit; l.dataset.hold = Date.now(); send(part, key, inp.value); };
+  l.update = v => { if (Date.now() - (l.dataset.hold || 0) > 800) inp.value = v; out.textContent = (+inp.value).toFixed(step < 1 ? 1 : 0) + unit; };
+  return l;
+}
+// Explain common bus transactions in plain words.
+function explain(t) {
+  const m = t.match(/(i2c\d) 0x([0-9A-F]{2}) (\S+): (write|read)\s+\[([^\]]*)\]/);
+  if (!m) return "";
+  const a = m[2], dir = m[4], b = m[5].split(" ").map(x => parseInt(x, 16));
+  if (a === "23" && dir === "write") return ({0x10: "start continuous high-resolution measuring", 0x01: "power on", 0x00: "power down"})[b[0]] || "";
+  if (a === "23" && dir === "read") return `raw ${b[0] << 8 | b[1]} ÷ 1.2 = ${Math.round((b[0] << 8 | b[1]) / 1.2)} lux`;
+  if (a === "44" && dir === "write") return ({0x2C06: "measure once, high repeatability", 0x3093: "stop periodic mode", 0x30A2: "soft reset"})[b[0] << 8 | b[1]] || "";
+  if (a === "44" && dir === "read" && b.length >= 5) return `${(-45 + 175 * (b[0] << 8 | b[1]) / 65535).toFixed(2)} °C, ${(100 * (b[3] << 8 | b[4]) / 65535).toFixed(1)} % RH, checksums ok`;
+  if (a === "48" && dir === "write") return `select input ${b[0] & 3}${b[0] & 0x40 ? ", analog output on" : ""}${b.length > 1 ? ", DAC = " + b[1] : ""}`;
+  if (a === "48" && dir === "read") return "first byte is the previous conversion";
+  if (a === "28" && dir === "write" && b[0] === 0x3D) return b.length > 1 ? "operating mode = " + (b[1] === 0x0C ? "NDOF fusion" : b[1] === 0 ? "config" : b[1]) : "point at mode register";
+  if (a === "28" && dir === "write" && b[0] === 0x00) return "point at chip ID register";
+  if (a === "28" && dir === "read" && b[0] === 0xA0) return "chip ID 0xA0 = BNO055";
+  if (a === "69" && dir === "write" && b[0] === 0x7F) return "select register bank " + (b[1] >> 4);
+  if (a === "69" && dir === "read" && b[0] === 0xEA) return "WHO_AM_I 0xEA = ICM-20948";
+  if (a === "54" && dir === "write") return b[0] === 0x16 ? "latch new LED values" : b[0] === 0 ? "wake the driver" : "";
+  return "";
+}
+const R = {
+  led(p, b) { if (!b.led) b.append(b.led = el("div", "led")); const k = p.s.brightness, c = {red: "229,57,53", green: "67,160,71", yellow: "253,216,53", blue: "30,136,229", white: "245,245,245"}[p.s.color] || "229,57,53";
+    b.led.style.background = k > 0 ? `rgba(${c},${.35 + .65 * k})` : ""; b.led.style.boxShadow = k > 0 ? `0 0 ${8 + 22 * k}px rgba(${c},.9)` : ""; },
+  rgbled(p, b) { if (!b.led) b.append(b.led = el("div", "led")); const c = `rgb(${p.s.r * 255},${p.s.g * 255},${p.s.b * 255})`, on = p.s.r | p.s.g | p.s.b;
+    b.led.style.background = on ? c : ""; b.led.style.boxShadow = on ? `0 0 24px ${c}` : ""; },
+  button(p, b) { if (!b.k) { b.append(b.k = el("button", "key", "press")); b.k.style.minWidth = "90px";
+      b.k.onpointerdown = () => send(p.name, "pressed", 1); b.k.onpointerup = b.k.onpointerleave = () => send(p.name, "pressed", 0); }
+    b.k.classList.toggle("down", p.s.pressed); },
+  pir(p, b) { if (!b.k) { b.append(b.k = el("button", "key")); b.k.style.minWidth = "120px"; b.k.onclick = () => send(p.name, "motion", b.k.dataset.on === "1" ? 0 : 1); }
+    b.k.dataset.on = p.s.motion ? 1 : 0; b.k.textContent = p.s.motion ? "motion!" : "no motion"; b.k.classList.toggle("down", p.s.motion); },
+  seg7(p, b) { b.innerHTML = segSvg(p.s.segments); },
+  seg7x4(p, b) { b.innerHTML = `<div class="row">${p.s.digits.map(segSvg).join("")}</div>`; },
+  keypad(p, b) { if (!b.g) { b.append(b.g = el("div", "grid")); b.g.style.gridTemplateColumns = "repeat(4,44px)"; b.g.style.gap = "6px";
+      [...p.s.keys].forEach((ch, i) => { const k = el("button", "key", ch); k.onclick = () => send(p.name, "key", i); b.g.append(k); }); }
+    [...b.g.children].forEach((k, i) => k.classList.toggle("down", i === p.s.held)); },
+  rotary(p, b) { if (!b.v) { const r = el("div", "row"); const mk = (t, k, v) => { const x = el("button", "key", t); x.onclick = () => send(p.name, k, v); r.append(x); };
+      mk("◀", "turn", -1); b.v = el("span", "big"); r.append(b.v); mk("▶", "turn", 1); mk("push", "press", 150); b.append(r); }
+    b.v.textContent = p.s.position; },
+  hcsr04(p, b) { if (!b.s) { b.append(b.s = slider(p.name, "distance", "distance", 2, 400, 1, " cm")); b.append(b.n = el("div", "meta")); } b.s.update(p.s.distance); b.n.textContent = p.s.pings + " pings sent"; },
+  servo(p, b) { b.innerHTML = `<svg viewBox="0 0 120 70" width="150"><path d="M10 60a50 50 0 0 1 100 0" fill="none" stroke="var(--line)" stroke-width="2"/><line x1="60" y1="60" x2="${60 - 46 * Math.cos(p.s.angle * Math.PI / 180)}" y2="${60 - 46 * Math.sin(p.s.angle * Math.PI / 180)}" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="60" r="6" fill="var(--ink)"/></svg><div class="big">${p.s.driven ? p.s.angle.toFixed(0) + "°" : "idle"}</div>`; },
+  drv8833(p, b) { const bar = (n, v) => `<label class="sl"><span>${n}</span><svg viewBox="0 0 100 10" preserveAspectRatio="none" height="10" width="100%"><rect width="100" height="10" fill="var(--pin0)"/><rect x="${v < 0 ? 50 + v * 50 : 50}" width="${Math.abs(v) * 50}" height="10" fill="var(--accent)"/></svg><output>${(v * 100).toFixed(0)}%</output></label>`;
+    b.innerHTML = bar("motor A", p.s.a) + bar("motor B", p.s.b); },
+  bh1750(p, b) { if (!b.s) b.append(b.s = slider(p.name, "lux", "light", 0, 5000, 1, " lx")); b.s.update(p.s.lux); },
+  sht3x(p, b) { if (!b.t) { b.append(b.t = slider(p.name, "temp", "temp", -20, 80, .5, " °C")); b.append(b.h = slider(p.name, "humidity", "humidity", 0, 100, 1, " %")); } b.t.update(p.s.temp); b.h.update(p.s.humidity); },
+  pcf8591(p, b) { if (!b.a) { b.a = [0, 1, 2, 3].map(i => slider(p.name, "ain" + i, "input " + i, 0, 255, 1, "")); b.append(...b.a, b.o = el("div", "meta")); }
+    b.a.forEach((s, i) => s.update(p.s.ain[i])); b.o.textContent = `DAC output ${p.s.aout}${p.s.aout_on ? "" : " (off)"}`; },
+  lcd1602(p, b) { if (!b.l) b.append(b.l = el("div", "lcd")); b.l.textContent = p.s.lines.join("\n"); b.l.classList.toggle("dark", !p.s.backlight); },
+  sn3218(p, b) { if (!b.r) { b.append(b.r = el("div", "row")); for (let i = 0; i < 6; i++) b.r.append(el("div", "led")); }
+    [...b.r.children].forEach((d, i) => { const c = p.s.ch.slice(i * 3, i * 3 + 3), on = c.some(x => x); d.style.width = d.style.height = "28px"; d.style.background = on ? `rgb(${c})` : ""; d.style.boxShadow = on ? `0 0 12px rgb(${c})` : ""; }); },
+  max7219(p, b) { if (!b.g) { b.append(b.g = el("div", "grid")); b.g.style.cssText = "grid-template-columns:repeat(8,16px);background:#111;padding:6px;border-radius:6px"; for (let i = 0; i < 64; i++) b.g.append(el("i")); }
+    [...b.g.children].forEach((d, i) => { const on = p.s.rows[i >> 3] >> (7 - i % 8) & 1; d.style.background = on ? "#ff3d2e" : "#2a1513"; }); },
+  mcp3008(p, b) { if (!b.p) { b.append(b.p = el("div", "pad", "<b></b>"), b.n = el("div", "meta")); let hold = false;
+      const mv = e => { const r = b.p.getBoundingClientRect(); const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); send(p.name, "x", Math.round(x * 1023)); send(p.name, "y", Math.round(y * 1023)); };
+      b.p.onpointerdown = e => { hold = true; b.p.setPointerCapture(e.pointerId); mv(e); }; b.p.onpointermove = e => hold && mv(e);
+      b.p.onpointerup = () => { hold = false; send(p.name, "x", 512); send(p.name, "y", 512); }; }
+    const d = $("b", b.p); d.style.left = p.s.ch[0] / 1023 * 100 + "%"; d.style.top = p.s.ch[1] / 1023 * 100 + "%"; b.n.textContent = `X ${p.s.ch[0]}  Y ${p.s.ch[1]}`; },
+  ws281x(p, b) { if (!b.g) { b.append(b.g = el("div", "grid")); b.g.style.cssText = `grid-template-columns:repeat(${p.s.cols},1fr);background:#111;padding:4px;border-radius:6px;width:100%`; for (let i = 0; i < p.s.count; i++) b.g.append(el("i")); }
+    [...b.g.children].forEach((d, i) => d.style.background = p.s.leds[i] ? hex(p.s.leds[i]) : "#1c1c1c"); },
+  imu(p, b) { if (!b.s) { b.s = [["heading", 0, 359, "°"], ["roll", -180, 180, "°"], ["pitch", -90, 90, "°"], ["gz", -250, 250, " dps"]].map(([k, a, z, u]) => slider(p.name, k, k, a, z, 1, u)); b.append(...b.s); }
+    ["heading", "roll", "pitch", "gz"].forEach((k, i) => b.s[i].update(p.s[k])); },
+};
+R.bno055 = R.icm20948 = R.imu;
+const cards = {};
+function draw(st) {
+  $("#title").textContent = "· " + st.title;
+  const pins = $("#pins");
+  if (!pins.children.length) st.pins.forEach((_, i) => pins.append(el("div", "pin")));
+  st.pins.forEach((p, i) => { const d = pins.children[i]; d.className = "pin" + (p.l ? " hi" : ""); d.innerHTML = `${i}<small>${p.f === 1 ? "out" : p.f === 2 ? "pwm" : "in"}</small>`; });
+  for (const p of st.parts) {
+    let c = cards[p.name];
+    if (!c) {
+      c = cards[p.name] = el("section", "card part", `<button class="plug"></button><div class="name"></div><div class="meta"></div><div class="body"></div>`);
+      $(".name", c).textContent = p.label;
+      $(".meta", c).textContent = p.type + (p.i2c ? ` · i2c${p.i2c.bus} 0x${p.i2c.addr.toString(16)}` : p.spi ? ` · spi${p.spi.bus}.${p.spi.dev}` : p.pins.length ? ` · GPIO ${p.pins.join(", ")}` : "");
+      $(".plug", c).onclick = () => send(p.name, "fault", c.classList.contains("unplugged") ? 0 : 1);
+      $("#parts").append(c);
+    }
+    c.classList.toggle("unplugged", p.fault === 1);
+    $(".plug", c).textContent = p.fault === 1 ? "plug in" : "unplug";
+    (R[p.type] || ((p, b) => b.textContent = JSON.stringify(p.s)))(p, $(".body", c));
+  }
+  if (st.log_seq !== draw.seq) { draw.seq = st.log_seq; pullLog(); }
+}
+let logAfter = 0, logBusy = false;
+async function pullLog() {
+  if (logBusy) return; logBusy = true;
+  try {
+    const rows = await (await fetch("/api/log?after=" + logAfter)).json(), box = $("#log");
+    for (const r of rows) { logAfter = r.seq; const why = explain(r.text); const d = el("div"); d.innerHTML = `<span class="t">${r.t.toFixed(3)}</span> `; d.append(r.text); if (why) d.append(el("div", "why", "→ " + why)); box.append(d); }
+    while (box.children.length > 300) box.firstChild.remove();
+    if (rows.length) box.scrollTop = box.scrollHeight;
+  } catch (e) {} finally { logBusy = false; }
+}
+function connect() {
+  const es = new EventSource("/api/events"), s = $("#status");
+  es.onopen = () => { s.textContent = "live"; s.className = ""; };
+  es.onmessage = e => draw(JSON.parse(e.data));
+  es.onerror = () => { s.textContent = "disconnected, retrying…"; s.className = "off"; };
+}
+connect();
+</script>
+</body>
+</html>

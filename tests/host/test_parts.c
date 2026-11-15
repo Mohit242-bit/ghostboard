@@ -369,13 +369,45 @@ static void test_ws281x_decode(void)
     gb_board_free(b);
 }
 
+void gb_rover_step(gb_part_t *p, double dt);
+
+static void test_rover_closed_loop(void)
+{
+    g_test = "rover";
+    gb_board_t *b = board("drv8833 name=m en=18 ain1=10 ain2=9 bin1=8 bin2=11\n"
+                          "hcsr04 name=s trig=13 echo=25\nbno055 name=i addr=0x28\n"
+                          "rover name=r motors=m sonar=s imu=i boxes=0 x=1 y=1 speed=0.5\n");
+    gb_part_t *r = gb_part_find(b, "r");
+    gb_rover_step(r, 0.0);
+    CHECK(has(json_of(b, "s"), "\"distance\":191.0"));        /* 3 m arena: 2 m ahead minus 9 cm radius */
+    /* Both wheels forward at full duty (left motor mirrored): 0.5 m/s straight. */
+    for (int pin = 8; pin <= 11; pin++) gb_app_set_func(b, pin, GB_FUNC_OUT);
+    gb_app_set_func(b, 18, GB_FUNC_OUT);
+    gb_app_write(b, 18, 1); gb_app_write(b, 10, 1); gb_app_write(b, 11, 1);
+    for (int i = 0; i < 50; i++) gb_rover_step(r, 0.02);
+    CHECK(has(json_of(b, "r"), "\"x\":1.500,\"y\":1.000"));
+    CHECK(has(json_of(b, "s"), "\"distance\":141.0"));
+    /* Spin on the spot: right forward, left backward. Heading changes, position does not. */
+    gb_app_write(b, 11, 0); gb_app_write(b, 8, 1);
+    for (int i = 0; i < 10; i++) gb_rover_step(r, 0.02);
+    CHECK(has(json_of(b, "r"), "\"x\":1.500,\"y\":1.000"));
+    CHECK(!has(json_of(b, "i"), "\"heading\":0.00"));
+    /* Drive into a wall: the robot stops at it and one collision is counted. */
+    gb_part_set(b, "r", "heading", 0);
+    gb_app_write(b, 8, 0); gb_app_write(b, 11, 1);
+    for (int i = 0; i < 300; i++) gb_rover_step(r, 0.02);
+    CHECK(has(json_of(b, "r"), "\"collisions\":1"));
+    CHECK(has(json_of(b, "s"), "\"distance\":0.0") || has(json_of(b, "s"), "\"distance\":0."));
+    gb_board_free(b);
+}
+
 int main(void)
 {
     static void (*const tests[])(void) = {
         test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
-        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
     printf("%d checks, %d failed\n", g_checks, g_failed);

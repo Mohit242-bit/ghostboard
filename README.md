@@ -32,6 +32,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **`spi-ghost`**: an SPI controller driver built on the QNX DDK SPI framework (`libio-spi`).
 - **21 part models** at register level: LED, RGB LED, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
 - **The bench**: a web page served from the QNX target. Parts light up, sliders set sensor values, a log explains each bus transfer in words.
+- **The Rover**: a virtual two-wheel robot in an arena, wired to the motor, sonar and IMU parts. `examples/rover` is a QNX control program that drives it using only QNX's client libraries.
 - **Fault knob**: unplug any part and watch your code handle the NACK.
 
 ## Quick start

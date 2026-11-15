@@ -424,6 +424,26 @@ def t_fault_unplug():
     return "unplugging the sensor makes the bus NACK and the sample report the failure"
 
 
+def t_rover():
+    """GhostBoard's own example: a QNX robot program in the virtual arena."""
+    s = Sample("rover")
+    out_has(s, r"rover: ready")
+    time.sleep(12)
+    r = part("rover")
+    out = s.output()
+    expect(r["odometer"] > 1.5, "robot drove only %.2f m in 12 s" % r["odometer"])
+    expect(len(re.findall(r"turning", out)) >= 2, "robot never turned away from a wall")
+    expect(r["collisions"] == 0, "robot hit something %d time(s)" % r["collisions"])
+    setv("sonar", "fault", 1)
+    out_has(s, r"no echo, stopped", 4)
+    time.sleep(0.3)
+    expect(part("motors") == {"a": 0.0, "b": 0.0}, "motors should be off when the sonar is unplugged")
+    setv("sonar", "fault", 0)
+    out_has(s, r"echo is back", 4)
+    s.stop()
+    return "drove %.1f m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after" % r["odometer"]
+
+
 TESTS = [
     # name, board, QNX sample directory, function
     ("led-blink", "led-blink", "led-blink", t_led_blink),
@@ -456,6 +476,7 @@ TESTS = [
 ]
 EXTRA = [
     ("fault-unplug", "light-sensor-bh1750", "(GhostBoard feature)", t_fault_unplug),
+    ("rover", "rover", "(GhostBoard feature)", t_rover),
 ]
 
 

@@ -139,6 +139,18 @@ const R = {
     [...b.g.children].forEach((d, i) => d.style.background = p.s.leds[i] ? hex(p.s.leds[i]) : "#1c1c1c"); },
   imu(p, b) { if (!b.s) { b.s = [["heading", 0, 359, "°"], ["roll", -180, 180, "°"], ["pitch", -90, 90, "°"], ["gz", -250, 250, " dps"]].map(([k, a, z, u]) => slider(p.name, k, k, a, z, 1, u)); b.append(...b.s); }
     ["heading", "roll", "pitch", "gz"].forEach((k, i) => b.s[i].update(p.s[k])); },
+  rover(p, b) {
+    const s = p.s, [W, H] = s.arena, k = 100, Y = y => (H - y) * k;   // metres to px, y up
+    if (!b.ready) { b.ready = 1; b.parentNode.style.gridColumn = "1 / -1"; b.innerHTML = `<svg style="width:100%;max-width:720px;background:var(--bg);border:2px solid var(--ink);border-radius:6px"></svg><div class="row"><span class="meta"></span><button class="key" style="min-width:70px">reset</button></div>`;
+      $("button", b).onclick = () => send(p.name, "reset", 1); }
+    const svg = $("svg", b); svg.setAttribute("viewBox", `0 0 ${W * k} ${H * k}`);
+    const nose = [s.x + Math.cos(s.theta) * (s.radius + s.range), s.y + Math.sin(s.theta) * (s.radius + s.range)];
+    svg.innerHTML = s.boxes.map(([x, y, w, h]) => `<rect x="${x * k}" y="${Y(y + h)}" width="${w * k}" height="${h * k}" fill="var(--mute)" rx="3"/>`).join("") +
+      `<polyline points="${s.trail.map(([x, y]) => x * k + "," + Y(y)).join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="3 4" opacity=".7"/>` +
+      `<line x1="${s.x * k}" y1="${Y(s.y)}" x2="${nose[0] * k}" y2="${Y(nose[1])}" stroke="#e53935" stroke-width="1.5" opacity=".7"/><circle cx="${nose[0] * k}" cy="${Y(nose[1])}" r="3" fill="#e53935"/>` +
+      `<g transform="translate(${s.x * k} ${Y(s.y)}) rotate(${-s.theta * 180 / Math.PI})"><circle r="${s.radius * k}" fill="var(--accent)"/><path d="M${s.radius * k} 0L-2 -5L-2 5Z" fill="#fff"/><rect x="-5" y="${-s.radius * k - 2}" width="10" height="4" fill="var(--ink)"/><rect x="-5" y="${s.radius * k - 2}" width="10" height="4" fill="var(--ink)"/></g>`;
+    $(".meta", b).textContent = `sonar sees ${(s.range * 100).toFixed(0)} cm · driven ${s.odometer.toFixed(2)} m · ${s.collisions} bump${s.collisions === 1 ? "" : "s"}`;
+  },
 };
 R.bno055 = R.icm20948 = R.imu;
 const cards = {};

@@ -47,13 +47,15 @@ cmd_up() {
         local accel="-cpu max"
         [ -w /dev/kvm ] && accel="-enable-kvm -cpu host"
         # shellcheck disable=SC2086
-        (cd "$IMG" && nohup qemu-system-x86_64 $accel -smp 2 -m 1G \
+        # Detach completely: its own session, no inherited stdin/stdout, so a
+        # caller that pipes our output is not left waiting on the VM.
+        (cd "$IMG" && exec setsid qemu-system-x86_64 $accel -smp 2 -m 1G \
             -pidfile "$DEV/qemu.pid" -kernel output/ifs.bin \
             -drive file=output/disk-qemu.vmdk,if=ide,id=drv0 \
             -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22,hostfwd=tcp:127.0.0.1:$HTTP_PORT-:8080" \
             -device virtio-net-pci,netdev=net0 \
             -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
-            -nographic -serial "file:$DEV/serial.log" >"$DEV/qemu.out" 2>&1 &)
+            -nographic -serial "file:$DEV/serial.log") >"$DEV/qemu.out" 2>&1 </dev/null &
     fi
     for _ in $(seq 1 60); do
         # While the guest boots, QEMU accepts the connection but nothing answers:

@@ -49,5 +49,7 @@ b ws281x-rainbow       $H/led-strip-matrix/rpi-ws281x-rainbow/rpi_ws281x_rainbow
 b fastled-rgb-set      $H/led-strip-matrix/mini_fastled/rgb-set-demo/rgb-set-demo.c $FASTLED
 b fastled-color-temp   $H/led-strip-matrix/mini_fastled/color-temperature/color-temperature.c $FASTLED
 b fastled-demo-reel    $H/led-strip-matrix/mini_fastled/demo-reel-100/demo-reel-100.c $FASTLED
+# GhostBoard's own example: a robot program built only on QNX's client libraries.
+b rover                examples/rover/rover.c $GPIO $I2C
 echo "samples built: $ok, failed: $bad"
 [ $bad -eq 0 ]

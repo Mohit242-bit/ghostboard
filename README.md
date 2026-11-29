@@ -35,6 +35,8 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **The Rover**: a virtual two-wheel robot in an arena, wired to the motor, sonar and IMU parts. `examples/rover` is a QNX control program that drives it using only QNX's client libraries.
 - **Chips from text files**: a register-mapped I2C chip is a ten-line `.chip` file, not C code. See [docs/adding-a-chip.md](docs/adding-a-chip.md).
 - **Hardware tests as scripts**: `tests/conformance/scenario.py scenarios/*.scn` runs a test like "press the button, expect the LED on within 2 s" against a program on QNX. See `scenarios/`.
+- **Crash recovery under SLM**: GhostBoard runs under QNX's System Launch and Monitor. Kill a driver with `tools/ghost crash i2c-ghost` and SLM restarts it; the I2C and SPI drivers reconnect to a restarted `ghostd` by themselves. A program built on the patched client library recovers on its next read (see `crash-recovery` in [docs/conformance.md](docs/conformance.md)).
+- **Two bugs found in QNX's sample client libraries** by crashing the virtual drivers, with a reproducer and a fix: see [docs/findings.md](docs/findings.md).
 - **Fault knob**: unplug any part and watch your code handle the NACK.
 
 ## Quick start
@@ -60,6 +62,7 @@ Open `http://127.0.0.1:8080/` to see the bench.
 
 ```bash
 make test                       # host unit tests, plain gcc with ASan/UBSan, no QNX needed
+make fuzz                       # libFuzzer with ASan/UBSan over every part model (needs clang)
 tests/conformance/run.py        # official samples on the QNX target
 ```
 
@@ -72,6 +75,8 @@ tests/conformance/run.py        # official samples on the QNX target
 | Driver built on the DDK I2C framework | `src/i2c-ghost/i2c_ghost.c` (`i2c_master_getfuncs`) |
 | Driver built on the DDK SPI framework | `src/spi-ghost/spi_ghost.c` (`spi_init`) |
 | Native message passing between drivers and daemon | `src/ghostd/ipc.c` (`name_attach`, `MsgReceive`), `include/gb_ipc.h` |
+| Supervision and restart with QNX SLM | `tools/ghost` (`slm_config`), `tests/conformance/run.py` (`t_crash_recovery`) |
+| Drivers reconnect after the server restarts (`EBADF`/`ESRCH` on `MsgSend`) | `src/i2c-ghost/i2c_ghost.c` (`reconnect`), `src/spi-ghost/spi_ghost.c` (`ghost_xfer`) |
 | Runs on QNX 8.0 | `docs/conformance.md`, generated on the target |
 
 ## Limits

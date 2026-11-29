@@ -10,12 +10,16 @@
 #include "ghostd.h"
 
 #include <errno.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+/* Above ordinary programs (10), below QNX's interrupt and driver threads (21+). */
+#define GB_TIMER_PRIORITY 20
 
 gb_board_t *g_board;
 int g_verbose;
@@ -73,6 +77,14 @@ void gbd_wait_change(uint64_t seen, unsigned timeout_ms)
 static void *timer_thread(void *arg)
 {
     (void)arg;
+    /* Simulated hardware events (an echo edge, an encoder step) must reach
+     * programs on time. Run this thread at a real-time priority: a GPIO
+     * event registered with priority -1 is a pulse delivered at the sender's
+     * priority, so the program's receiving thread is scheduled at this
+     * priority too. */
+    struct sched_param sp = { .sched_priority = GB_TIMER_PRIORITY };
+    int rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    if (rc) gbd_logf("timer thread: cannot set real-time priority (%s), continuing", strerror(rc));
     pthread_mutex_lock(&g_lock);
     for (;;) {
         uint64_t before = gb_version(g_board);

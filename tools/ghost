@@ -6,6 +6,7 @@
 #   ghost deploy             copy binaries, boards and samples to the target
 #   ghost start <board>      (re)start ghostd and the bus drivers with a board file
 #   ghost stop               stop them
+#   ghost crash <process>    kill ghostd, i2c-ghost or spi-ghost to test recovery
 #   ghost sh <command...>    run a command on the target
 #   ghost tty <command...>   the same, with a terminal (programs then print line by line)
 #   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
@@ -83,16 +84,60 @@ cmd_deploy() {
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out/ghostd" "$out/i2c-ghost" "$out/spi-ghost" "root@127.0.0.1:$TDIR/" || die "copy failed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/chips/*.chip "root@127.0.0.1:$TDIR/chips/" || die "copy failed"
+    # QNX's System Launch and Monitor, from the SDK, to supervise GhostBoard.
+    local slm="${QNX_TARGET:-}/$ARCH/usr/sbin/slm"
+    if [ -f "$slm" ]; then
+        tsh "mkdir -p $TDIR/bin && rm -f $TDIR/bin/slm"
+        scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$slm" "root@127.0.0.1:$TDIR/bin/slm" || die "copy failed"
+    fi
     if ls "$out"/samples/* >/dev/null 2>&1; then
+        # Unlink first: a sample that is still running keeps its file busy.
+        tsh "rm -f $TDIR/samples/*"
         scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out"/samples/* "root@127.0.0.1:$TDIR/samples/" || die "copy failed"
     fi
     echo "Deployed to $TDIR."
 }
 
-# Stop the drivers before ghostd, then wait until all three are really gone.
+# Stop the supervisor first so it does not restart anything, then the drivers
+# before ghostd, then wait until all of them are really gone.
 cmd_stop() {
-    tsh "slay -f spi-ghost i2c-ghost >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
-         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e spi-ghost || break; sleep 0.2; done; true"
+    tsh "slay -f slm >/dev/null 2>&1; slay -f spi-ghost i2c-ghost >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e spi-ghost -e /slm || break; sleep 0.2; done; true"
+}
+
+# SLM configuration: ghostd first, then the two bus drivers. Each is restarted
+# if it dies. The drivers reconnect to a restarted ghostd by themselves, so
+# their dependency is "stateless": restarting ghostd does not restart them.
+slm_config() {
+    local board="$1"
+    cat <<XML
+<SLM:system>
+  <SLM:component name="ghostd">
+    <SLM:command>$TDIR/ghostd</SLM:command>
+    <SLM:args>-b $TDIR/boards/$board.conf</SLM:args>
+    <SLM:cd>$TDIR</SLM:cd>
+    <SLM:stderr iomode="a">$TDIR/ghostd.log</SLM:stderr>
+    <SLM:waitfor wait="pathname" polltime="100:5000">/dev/gpio/msg</SLM:waitfor>
+    <SLM:repair backoff="1">restart</SLM:repair>
+  </SLM:component>
+  <SLM:component name="i2c-ghost">
+    <SLM:command>$TDIR/i2c-ghost</SLM:command>
+    <SLM:args>-b 1 --u1</SLM:args>
+    <SLM:depend state="stateless">ghostd</SLM:depend>
+    <SLM:stderr iomode="a">$TDIR/i2c.log</SLM:stderr>
+    <SLM:waitfor wait="pathname" polltime="100:5000">/dev/i2c1</SLM:waitfor>
+    <SLM:repair backoff="1">restart</SLM:repair>
+  </SLM:component>
+  <SLM:component name="spi-ghost">
+    <SLM:command>$TDIR/spi-ghost</SLM:command>
+    <SLM:args>-c $TDIR/boards/spi.conf</SLM:args>
+    <SLM:depend state="stateless">ghostd</SLM:depend>
+    <SLM:stderr iomode="a">$TDIR/spi.log</SLM:stderr>
+    <SLM:waitfor wait="pathname" polltime="100:5000">/dev/io-spi/spi0/dev0</SLM:waitfor>
+    <SLM:repair backoff="1">restart</SLM:repair>
+  </SLM:component>
+</SLM:system>
+XML
 }
 
 cmd_start() {
@@ -101,15 +146,36 @@ cmd_start() {
     board="$(basename "$board" .conf)"
     cmd_stop
     tsh "cd $TDIR && test -f boards/$board.conf" || die "no such board on target: $board (did you run 'ghost deploy'?)"
-    # ghostd first, then the bus drivers, which look it up by name.
+    local wait_up="for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do [ -e /dev/gpio/msg ] && [ -e /dev/i2c1 ] && [ -e /dev/io-spi/spi0/dev0 ] && break; sleep 0.2; done; ls /dev/gpio/msg /dev/i2c1 /dev/io-spi/spi0/dev0 >/dev/null"
+    if [ "${GHOST_NO_SLM:-}" = "" ] && tsh "test -x $TDIR/bin/slm"; then
+        # Supervised: QNX's SLM starts the three processes in order and
+        # restarts any of them that dies.
+        slm_config "$board" | tsh "cat > $TDIR/slm.xml"
+        tsh "cd $TDIR && rm -f ghostd.log i2c.log spi.log && ($TDIR/bin/slm $TDIR/slm.xml >slm.log 2>&1 &); $wait_up" \
+            || { tsh "cd $TDIR && cat slm.log ghostd.log i2c.log spi.log 2>/dev/null"; die "start failed"; }
+        echo "GhostBoard running with board '$board' (supervised by SLM)."
+        return
+    fi
+    # Unsupervised: ghostd first, then the bus drivers, which look it up by name.
     tsh "cd $TDIR && (./ghostd -b boards/$board.conf >ghostd.log 2>&1 &) ; \
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/gpio/msg ] && break; sleep 0.2; done; \
          [ -e /dev/gpio/msg ] || { cat ghostd.log; exit 1; }; \
-         ./i2c-ghost -b 1 --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; \
-         for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/i2c1 ] && [ -e /dev/io-spi/spi0/dev0 ] && break; sleep 0.2; done; \
-         ls /dev/gpio/msg /dev/i2c1 /dev/io-spi/spi0/dev0 >/dev/null" \
+         ./i2c-ghost -b 1 --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; $wait_up" \
         || { tsh "cd $TDIR && cat ghostd.log i2c.log spi.log 2>/dev/null"; die "start failed"; }
     echo "GhostBoard running with board '$board'."
+}
+
+# Simulate a crash: kill one GhostBoard process the hard way.
+cmd_crash() {
+    case "${1:-}" in
+    ghostd|i2c-ghost|spi-ghost) ;;
+    *) die "usage: ghost crash <ghostd|i2c-ghost|spi-ghost>" ;;
+    esac
+    # slay exits with the number of processes it signalled, so 1 means success.
+    local n
+    n=$(tsh "slay -f -s KILL $1 >/dev/null; echo \$?")
+    [ "$n" -ge 1 ] 2>/dev/null || die "$1 is not running"
+    echo "Killed $1."
 }
 
 cmd_run() {
@@ -127,6 +193,7 @@ down) cmd_down ;;
 deploy) cmd_deploy ;;
 start) shift; cmd_start "$@" ;;
 stop) cmd_stop ;;
+crash) shift; cmd_crash "$@" ;;
 sh) shift; tsh "$@" ;;
 tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;

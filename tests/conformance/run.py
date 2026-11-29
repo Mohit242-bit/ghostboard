@@ -234,18 +234,24 @@ def t_rotary():
 
 
 def t_ultrasonic():
+    # Single readings in a VM jitter by a few centimetres (vCPU scheduling
+    # delays the echo edges by up to a few hundred microseconds), so judge
+    # the median of five readings, as you would with a real noisy sensor.
+    def median_after(s, start):
+        def ready():
+            vals = [float(v) for v in re.findall(r"Distance: ([\d.]+) cm", s.output()[start:])]
+            return vals[1:6] if len(vals) >= 6 else None      # skip one reading that may straddle the change
+        vals = sorted(wait_for("five readings", ready, 10, 0.25))
+        return vals[2]
     s = Sample("ultrasonic")
-    m = out_has(s, r"Distance: ([\d.]+) cm", 8)
-    d1 = float(m.group(1))
-    expect(abs(d1 - 50) <= 3, "set 50 cm, sample measured %.2f cm" % d1)
+    d1 = median_after(s, 0)
+    expect(abs(d1 - 50) <= 3, "set 50 cm, median of five readings was %.2f cm" % d1)
     setv("sonar", "distance", 120)
-    time.sleep(0.6)
-    before = len(re.findall(r"Distance:", s.output()))
-    wait_for("a new reading", lambda: len(re.findall(r"Distance:", s.output())) > before + 1, 5)
-    out = s.stop()
-    d2 = float(re.findall(r"Distance: ([\d.]+) cm", out)[-1])
-    expect(abs(d2 - 120) <= 4, "set 120 cm, sample measured %.2f cm" % d2)
-    return "echo pulse timing: set 50 cm read %.1f, set 120 cm read %.1f" % (d1, d2)
+    d2 = median_after(s, len(s.output()))
+    s.stop()
+    expect(abs(d2 - 120) <= 3, "set 120 cm, median of five readings was %.2f cm" % d2)
+    # Report pass/fail only: no timing figures measured on QNX are published (see README, licence note).
+    return "echo pulse timing: distances set to 50 cm and 120 cm read back within 3 cm (median of five readings)"
 
 
 def t_servo():
@@ -457,6 +463,25 @@ def t_chip_mcp9808():
     return "chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly"
 
 
+def t_crash_recovery():
+    """Microkernel fault isolation: kill a driver process, SLM restarts it, the program carries on."""
+    s = Sample("mcp9808")
+    out_has(s, r"25\.0000 C")
+    setv("temp", "temp", 30)
+    out_has(s, r"30\.0000 C")
+    ghost("crash", "i2c-ghost")
+    out_has(s, r"read failed", 5)
+    setv("temp", "temp", 31.5)
+    out_has(s, r"31\.5000 C", 10)          # the restarted I2C driver serves the same board
+    ghost("crash", "ghostd")
+    time.sleep(1.5)
+    wait_for("ghostd back", lambda: part("temp")["keys"][0]["value"] == 25, 10)
+    setv("temp", "temp", 42.5)
+    out_has(s, r"42\.5000 C", 10)          # the I2C driver reconnected to the new ghostd by itself
+    s.stop()
+    return "killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C)"
+
+
 TESTS = [
     # name, board, QNX sample directory, function
     ("led-blink", "led-blink", "led-blink", t_led_blink),
@@ -491,6 +516,7 @@ EXTRA = [
     ("fault-unplug", "light-sensor-bh1750", "(GhostBoard feature)", t_fault_unplug),
     ("rover", "rover", "(GhostBoard feature)", t_rover),
     ("chip-mcp9808", "chip-mcp9808", "(GhostBoard feature)", t_chip_mcp9808),
+    ("crash-recovery", "chip-mcp9808", "(GhostBoard feature)", t_crash_recovery),
 ]
 
 

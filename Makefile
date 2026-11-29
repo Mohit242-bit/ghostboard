@@ -25,7 +25,7 @@ CORE_OBJ  := $(patsubst src/%.c,$(OUT)/obj/%.o,$(CORE_SRC))
 GHOSTD_SRC := $(wildcard src/ghostd/*.c)
 GHOSTD_OBJ := $(patsubst src/%.c,$(OUT)/obj/%.o,$(GHOSTD_SRC)) $(OUT)/obj/web_index.o
 
-.PHONY: all test samples clean check-env
+.PHONY: all test samples clean check-env fuzz
 all: check-env $(OUT)/ghostd $(OUT)/i2c-ghost $(OUT)/spi-ghost
 
 check-env:
@@ -69,3 +69,13 @@ $(HOSTOUT)/test_parts: tests/host/test_parts.c $(CORE_SRC) include/gb.h
 
 clean:
 	rm -rf build
+
+# Fuzzing (needs clang): random bus traffic and inputs against every part model.
+FUZZ_SECONDS ?= 60
+fuzz: $(HOSTOUT)/fuzz_parts
+	mkdir -p build/fuzz-corpus
+	$(HOSTOUT)/fuzz_parts -max_total_time=$(FUZZ_SECONDS) -max_len=4096 -print_final_stats=1 build/fuzz-corpus
+
+$(HOSTOUT)/fuzz_parts: tests/fuzz/fuzz_parts.c $(CORE_SRC) include/gb.h
+	@mkdir -p $(HOSTOUT)
+	clang -std=gnu11 -O1 -g -Iinclude -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -o $@ tests/fuzz/fuzz_parts.c $(CORE_SRC) -lm

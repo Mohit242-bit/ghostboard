@@ -73,6 +73,14 @@ static void ghost_fini(void *hdl)
     free(dev);
 }
 
+static int reconnect(ghost_i2c_t *dev)
+{
+    if (errno != EBADF && errno != ESRCH && errno != ENOTCONN) return -1;
+    name_close(dev->coid);
+    dev->coid = name_open(GB_IPC_NAME, 0);
+    return dev->coid == -1 ? -1 : 0;
+}
+
 static i2c_status_t transfer(ghost_i2c_t *dev, const void *tx, unsigned txlen, void *rx, unsigned rxlen)
 {
     if (txlen > GB_IPC_MAX_DATA || rxlen > GB_IPC_MAX_DATA) return I2C_STATUS_ERROR;
@@ -82,8 +90,12 @@ static i2c_status_t transfer(ghost_i2c_t *dev, const void *tx, unsigned txlen, v
     dev->msg.hdr.tx_len = txlen;
     dev->msg.hdr.rx_len = rxlen;
     if (txlen) memcpy(dev->msg.data, tx, txlen);
-    /* Blocks until ghostd replies, like a real driver waiting on the bus. */
+    /* Blocks until ghostd replies, like a real driver waiting on the bus.
+     * If ghostd died and was restarted (for example by SLM), the old
+     * connection is dead: open a new one and try once more. */
     long rc = MsgSend(dev->coid, &dev->msg, sizeof dev->msg.hdr + txlen, rx, rxlen);
+    if (rc == -1 && reconnect(dev) == 0)
+        rc = MsgSend(dev->coid, &dev->msg, sizeof dev->msg.hdr + txlen, rx, rxlen);
     if (rc == -1) return I2C_STATUS_ERROR;          /* ghostd is gone */
     if (rc == GB_IPC_NACK) return (i2c_status_t)(I2C_STATUS_NACK | I2C_STATUS_ADDR_NACK);
     return I2C_STATUS_DONE;

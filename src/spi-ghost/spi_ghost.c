@@ -82,6 +82,12 @@ static int ghost_xfer(void *const hdl, spi_dev_t *const spi_dev, uint8_t *const 
     if (n > tnbytes) memset(dev->msg.data + tnbytes, 0, n - tnbytes);
 
     long rc = MsgSend(dev->coid, &dev->msg, sizeof dev->msg.hdr + n, dev->msg.data, n);
+    if (rc == -1 && (errno == EBADF || errno == ESRCH || errno == ENOTCONN)) {
+        /* ghostd was restarted: reconnect and try once more. */
+        name_close(dev->coid);
+        dev->coid = name_open(GB_IPC_NAME, 0);
+        if (dev->coid != -1) rc = MsgSend(dev->coid, &dev->msg, sizeof dev->msg.hdr + n, dev->msg.data, n);
+    }
     if (rc == -1) return EIO;                       /* ghostd is gone */
     if (rnbytes) memcpy(buf, dev->msg.data, rnbytes);
     return EOK;

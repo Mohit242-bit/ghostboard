@@ -42,7 +42,7 @@ Negative
 Duration: 3:00
 
 ```bash
-git clone https://github.com/Mohit242-bit/Hackathon_work.git ghostboard
+git clone https://github.com/Mohit242-bit/ghostboard.git
 cd ghostboard
 source ~/qnx800/qnxsdp-env.sh
 tools/fetch-third-party.sh

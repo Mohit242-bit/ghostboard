@@ -16,7 +16,7 @@ Target: QNX 8.0, QEMU x86_64. Samples: `gitlab.com/qnx/projects/hardware-compone
 | `4-digit-7-segment` | 4-digit-7-segment-display | pass | multiplexed digits read back as a rising 4-digit counter (0010 then 0023) |
 | `keypad-numeric` | keypad-numeric | pass | matrix scan finds the keys 5, * and A |
 | `rotary-encoder` | rotary-encoder | pass | quadrature edges count 3 steps clockwise then 2 back; switch press detected |
-| `ultrasonic` | hc-sr04_ultrasonic_sensor | pass | echo pulse timing: set 50 cm read 52.4, set 120 cm read 120.1 |
+| `ultrasonic` | hc-sr04_ultrasonic_sensor | pass | echo pulse timing: distances set to 50 cm and 120 cm read back within 3 cm (median of five readings) |
 | `servo` | servo | pass | PWM duty decodes to a sweep in 10 degree steps, within the 1.76 degree PWM resolution ([10, 18, 29, 39, 50]...) |
 | `motor-driver` | motor-controller | pass | H-bridge inputs and PWM enable decode to 20% drive on both motors |
 | `light-sensor-bh1750` | light-sensor-bh-1750 | pass | lux reads 300 then 1234 after the slider moves |
@@ -32,8 +32,10 @@ Target: QNX 8.0, QEMU x86_64. Samples: `gitlab.com/qnx/projects/hardware-compone
 | `mcp3008-joystick` | mcp-3008-joystick | pass | 10-bit ADC returns 512/512 centred, then 1000/20 |
 | `joystick-matrix-game` | joystick-matrix-game | pass | two SPI devices on one bus: the stick moves the picture on the matrix |
 | `ws281x-rainbow` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (9 colours seen on the first 32 LEDs) |
-| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (210 colours seen on the first 32 LEDs) |
-| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (208 colours seen on the first 32 LEDs) |
+| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (213 colours seen on the first 32 LEDs) |
+| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (99 colours seen on the first 32 LEDs) |
 | `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (254 colours seen on the first 32 LEDs) |
 | `fault-unplug` | (GhostBoard feature) | pass | unplugging the sensor makes the bus NACK and the sample report the failure |
-| `rover` | (GhostBoard feature) | pass | drove 1.7 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `rover` | (GhostBoard feature) | pass | drove 2.1 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `chip-mcp9808` | (GhostBoard feature) | pass | chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly |
+| `crash-recovery` | (GhostBoard feature) | pass | killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C) |

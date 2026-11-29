@@ -2,6 +2,10 @@
  * mcp9808: read a Microchip MCP9808 temperature sensor on I2C bus 1, address
  * 0x18, using only QNX's rpi_i2c client library from hardware-component-samples.
  *
+ * Built against rpi_i2c with docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch
+ * applied: without it, reopening the bus while the driver is restarting
+ * leaves the library's mutex locked.
+ *
  * Written from the datasheet (DS25095), not from a GhostBoard header: this is
  * the code you would run on real hardware. Try it with GhostBoard's
  * `chip def=mcp9808` part, or with a real sensor.
@@ -32,7 +36,10 @@ int main(void)
     for (;;) {
         uint8_t t[2];
         if (smbus_read_block_data(BUS, ADDR, 0x05, t, 2) != I2C_SUCCESS) {
+            /* Close the bus so the next read opens it again. If the I2C
+             * driver crashed and was restarted, the old connection is dead. */
             printf("mcp9808: read failed\n");
+            smbus_cleanup(BUS);
         } else {
             /* Ambient register: bits 15:13 are alert flags, bit 12 the sign,
              * bits 11:0 the magnitude in 0.0625 C steps (datasheet 5.1.3.1). */

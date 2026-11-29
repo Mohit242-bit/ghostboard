@@ -2,7 +2,8 @@
  * libFuzzer target for the GhostBoard core and every part model.
  *
  * The input is a little program: each step picks an operation (I2C transfer,
- * SPI transfer, pin function, pin write, pull, PWM, input change, timer run)
+ * SPI transfer, pin function, pin write, pull, PWM, input change or injected
+ * fault, timer run)
  * and its arguments from the fuzz bytes. Any crash, leak, out-of-bounds
  * access or undefined behaviour is a bug.
  *
@@ -30,7 +31,7 @@ static const char BOARD[] =
 
 static const char *const KEYS[] = { "pressed", "click", "motion", "key", "hold", "turn", "press", "distance", "lux",
                                      "temp", "humidity", "ain0", "ain3", "x", "y", "ch5", "heading", "roll", "pitch",
-                                     "gz", "fault", "reset", "shunt_mv", "bus_v", "ax", "replug", "nokey" };
+                                     "gz", "fault", "fault", "fault_rate", "fault_seed", "reset", "shunt_mv", "bus_v", "ax", "replug", "nokey" };
 static const int ADDRS[] = { 0x23, 0x44, 0x48, 0x27, 0x54, 0x28, 0x69, 0x18, 0x68, 0x40, 0x11 };
 
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
@@ -67,7 +68,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
         case 6: {   /* change an input on some part */
             gb_part_t *p = gb_part_at(b, a % gb_num_parts(b));
             double v = (double)(int8_t)c * ((a & 0x80) ? 37.5 : 1.0);
-            gb_part_set(b, p->name, KEYS[c % (sizeof KEYS / sizeof KEYS[0])], v);
+            const char *key = KEYS[c % (sizeof KEYS / sizeof KEYS[0])];
+            if (!strcmp(key, "fault") && (a & 0x40)) v = (double)(a % 6);         /* every injected fault */
+            if (!strcmp(key, "fault_rate") && (a & 0x40)) v = (double)(a & 0x3F) / 63.0;
+            gb_part_set(b, p->name, key, v);
             break;
         }
         case 7: t += (uint64_t)c * 1000000ULL; gb_run_timers(b, t); break;    /* advance up to 255 ms */

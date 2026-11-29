@@ -32,7 +32,14 @@ struct gb_board {
     gb_log_entry_t log[GB_LOG_SIZE];
     uint64_t   log_seq;      /* sequence number of the newest entry */
     char       title[64];
+    uint64_t   rng;          /* fault injection: seeded, so a campaign can be repeated exactly */
 };
+
+#define GB_RNG_SEED 0x9E3779B97F4A7C15ULL
+/* Timer ids at or above this belong to the core (fault injection), not the part. */
+#define GB_FAULT_TIMER_ON  1000
+#define GB_FAULT_TIMER_OFF 1001
+#define GB_NOT_GLITCHED    99
 
 /* ------------------------------------------------------------------ buffer */
 
@@ -89,6 +96,7 @@ gb_board_t *gb_board_new(void)
         b->pins[i].pwm_range = 1024;
     }
     snprintf(b->title, sizeof b->title, "GhostBoard");
+    b->rng = GB_RNG_SEED;
     return b;
 }
 
@@ -270,18 +278,177 @@ static void log_bytes(char *dst, size_t n, const uint8_t *d, size_t len)
     if (len && o + 4 >= n && n > 4) snprintf(dst + n - 4, 4, "...");
 }
 
+/* ------------------------------------------------------- fault injection */
+
+static const char *const fault_names[GB_FAULT_COUNT] = {"none", "unplugged", "nack", "bitflip", "stuck", "glitch"};
+
+const char *gb_fault_name(int fault)
+{
+    return fault >= 0 && fault < GB_FAULT_COUNT ? fault_names[fault] : "?";
+}
+
+int gb_fault_parse(const char *name)
+{
+    if (!name || !*name) return -1;
+    char *end;
+    long n = strtol(name, &end, 10);
+    if (!*end) return n >= 0 && n < GB_FAULT_COUNT ? (int)n : -1;
+    if (!strcmp(name, "unplug")) return GB_FAULT_UNPLUGGED;
+    for (int i = 0; i < GB_FAULT_COUNT; i++)
+        if (!strcmp(name, fault_names[i])) return i;
+    return -1;
+}
+
+/* xorshift64*: small, fast, and the same sequence on every platform. */
+static uint64_t rng_next(gb_board_t *b)
+{
+    b->rng ^= b->rng >> 12;
+    b->rng ^= b->rng << 25;
+    b->rng ^= b->rng >> 27;
+    return b->rng * 0x2545F4914F6CDD1DULL;
+}
+
+static double rng_unit(gb_board_t *b) { return (double)(rng_next(b) >> 11) * (1.0 / 9007199254740992.0); }
+
+static int fault_hits(gb_part_t *p) { return rng_unit(p->board) < p->fx.rate; }
+
+/* Flip one random bit of a response. Returns the byte index, for the log. */
+static size_t flip_bit(gb_part_t *p, uint8_t *d, size_t len, int *bit)
+{
+    uint64_t r = rng_next(p->board);
+    size_t i = (size_t)(r % len);
+    *bit = (int)((r >> 32) % 8);
+    d[i] ^= (uint8_t)(1u << *bit);
+    p->fx.injected++;
+    return i;
+}
+
+/* stuck: the first response to each request after the fault is set is kept and repeated. */
+static int frozen_get(gb_part_t *p, const uint8_t *key, size_t klen, uint8_t *rx, size_t rxlen)
+{
+    gb_fault_t *f = &p->fx;
+    if (klen > GB_FAULT_TX) klen = GB_FAULT_TX;
+    for (int i = 0; i < f->nfrozen; i++) {
+        if (f->frozen[i].txlen != klen || f->frozen[i].rxlen != rxlen || memcmp(f->frozen[i].tx, key, klen)) continue;
+        memcpy(rx, f->frozen[i].rx, rxlen);
+        f->injected++;
+        return 1;
+    }
+    return 0;
+}
+
+static void frozen_put(gb_part_t *p, const uint8_t *key, size_t klen, const uint8_t *rx, size_t rxlen)
+{
+    gb_fault_t *f = &p->fx;
+    if (rxlen > GB_FAULT_RX || f->nfrozen >= GB_FAULT_FROZEN) return;
+    if (klen > GB_FAULT_TX) klen = GB_FAULT_TX;
+    memcpy(f->frozen[f->nfrozen].tx, key, klen);
+    f->frozen[f->nfrozen].txlen = (uint8_t)klen;
+    memcpy(f->frozen[f->nfrozen].rx, rx, rxlen);
+    f->frozen[f->nfrozen].rxlen = (uint8_t)rxlen;
+    f->nfrozen++;
+}
+
+/* glitch: the gap between spurious pulses shrinks as the rate grows (rate 1: about 50 ms). */
+static uint64_t glitch_gap_ns(gb_part_t *p)
+{
+    double rate = p->fx.rate > 0.01 ? p->fx.rate : 0.01;
+    return (uint64_t)((0.5 + rng_unit(p->board)) * (50e6 / rate));
+}
+
+static void glitch_on(gb_part_t *p)
+{
+    gb_board_t *b = p->board;
+    int any = 0;
+    for (int k = 0; k < p->npins; k++) {
+        gb_pin_t *pin = &b->pins[p->pins[k]];
+        p->fx.saved_ext[k] = GB_NOT_GLITCHED;
+        if (pin->func != GB_FUNC_IN) continue;   /* noise only matters where the program listens */
+        p->fx.saved_ext[k] = pin->ext;
+        pin->ext = !effective_level(pin);
+        pin_update(b, p->pins[k]);
+        any = 1;
+    }
+    p->fx.glitching = 1;
+    if (any) p->fx.injected++;
+    /* 1 to 10 ms: long enough for a polling program to see it now and then. */
+    gb_timer_start(p, GB_FAULT_TIMER_OFF, (uint64_t)(1e6 + rng_unit(b) * 9e6));
+}
+
+static void glitch_off(gb_part_t *p)
+{
+    gb_board_t *b = p->board;
+    if (!p->fx.glitching) return;
+    p->fx.glitching = 0;
+    for (int k = 0; k < p->npins; k++) {
+        if (p->fx.saved_ext[k] == GB_NOT_GLITCHED) continue;
+        b->pins[p->pins[k]].ext = p->fx.saved_ext[k];
+        pin_update(b, p->pins[k]);
+    }
+}
+
+static void fault_timer(gb_part_t *p, int id)
+{
+    if (p->fault != GB_FAULT_GLITCH) return;
+    if (id == GB_FAULT_TIMER_ON) {
+        glitch_on(p);
+    } else {
+        glitch_off(p);
+        gb_timer_start(p, GB_FAULT_TIMER_ON, glitch_gap_ns(p));
+    }
+}
+
+static int set_fault(gb_part_t *p, int f)
+{
+    gb_board_t *b = p->board;
+    if (f < 0 || f >= GB_FAULT_COUNT) return -1;
+    int old = p->fault;
+    if (old == f) return 0;
+    if (old == GB_FAULT_GLITCH) {
+        glitch_off(p);
+        gb_timer_cancel(p, GB_FAULT_TIMER_ON);
+        gb_timer_cancel(p, GB_FAULT_TIMER_OFF);
+    }
+    p->fault = f;
+    p->fx.nfrozen = 0;
+    b->version++;
+    if (f == GB_FAULT_UNPLUGGED) {
+        for (int k = 0; k < p->npins; k++) gb_part_drive(p, k, GB_FLOAT);
+        gb_log(b, "%s: unplugged", p->name);
+    } else if (f == GB_FAULT_NONE) {
+        gb_log(b, "%s: %s", p->name, old == GB_FAULT_UNPLUGGED ? "plugged back in" : "fault cleared");
+    } else if (f == GB_FAULT_STUCK) {
+        gb_log(b, "%s: fault injected: stuck (readings freeze from now on)", p->name);
+    } else {
+        gb_log(b, "%s: fault injected: %s (rate %.2f)", p->name, gb_fault_name(f), p->fx.rate);
+    }
+    if (old == GB_FAULT_UNPLUGGED && p->ops->set) p->ops->set(p, "replug", 1);
+    if (f == GB_FAULT_GLITCH) gb_timer_start(p, GB_FAULT_TIMER_ON, glitch_gap_ns(p));
+    return 0;
+}
+
+/* ------------------------------------------------------------------- buses */
+
+static gb_part_t *i2c_part(gb_board_t *b, int bus, int addr)
+{
+    for (int i = 0; i < b->nparts; i++)
+        if (b->parts[i]->i2c_bus == bus && b->parts[i]->i2c_addr == addr) return b->parts[i];
+    return NULL;
+}
+
 int gb_app_i2c(gb_board_t *b, int bus, int addr, const uint8_t *tx, size_t txlen,
                uint8_t *rx, size_t rxlen)
 {
     char hex[72];
-    gb_part_t *p = NULL;
-    for (int i = 0; i < b->nparts; i++) {
-        gb_part_t *c = b->parts[i];
-        if (c->i2c_bus == bus && c->i2c_addr == addr) { p = c; break; }
-    }
+    gb_part_t *p = i2c_part(b, bus, addr);
     if (!p || p->fault == GB_FAULT_UNPLUGGED) {
         gb_log(b, "i2c%d 0x%02X: no answer (NACK)%s", bus, addr,
                p ? " - part is unplugged" : " - nothing wired at this address");
+        return -1;
+    }
+    if (p->fault == GB_FAULT_NACK && fault_hits(p)) {
+        p->fx.injected++;
+        gb_log(b, "i2c%d 0x%02X %s: no answer (NACK) - injected fault: loose wire", bus, addr, p->name);
         return -1;
     }
     if (txlen) {
@@ -291,15 +458,36 @@ int gb_app_i2c(gb_board_t *b, int bus, int addr, const uint8_t *tx, size_t txlen
             return -1;
         }
         gb_log(b, "i2c%d 0x%02X %s: write [%s]", bus, addr, p->name, hex);
+        if (!rxlen) {
+            /* A later plain read answers this request (a register pointer, a command). */
+            size_t n = txlen < GB_FAULT_TX ? txlen : GB_FAULT_TX;
+            memcpy(p->fx.last_tx, tx, n);
+            p->fx.last_tx_len = (uint8_t)n;
+        }
     }
     if (rxlen) {
+        const uint8_t *key = txlen ? tx : p->fx.last_tx;
+        size_t klen = txlen ? txlen : p->fx.last_tx_len;
+        const char *why = "";
         memset(rx, 0xFF, rxlen);
-        if (!p->ops->i2c_read || p->ops->i2c_read(p, rx, rxlen)) {
-            gb_log(b, "i2c%d 0x%02X %s: read %zu refused (NACK)", bus, addr, p->name, rxlen);
-            return -1;
+        if (p->fault == GB_FAULT_STUCK && frozen_get(p, key, klen, rx, rxlen)) {
+            why = " - injected fault: stuck, repeating a frozen value";
+        } else {
+            if (!p->ops->i2c_read || p->ops->i2c_read(p, rx, rxlen)) {
+                gb_log(b, "i2c%d 0x%02X %s: read %zu refused (NACK)", bus, addr, p->name, rxlen);
+                return -1;
+            }
+            if (p->fault == GB_FAULT_STUCK) frozen_put(p, key, klen, rx, rxlen);
+        }
+        char flipped[64] = "";
+        if (p->fault == GB_FAULT_BITFLIP && fault_hits(p)) {
+            int bit;
+            size_t at = flip_bit(p, rx, rxlen, &bit);
+            snprintf(flipped, sizeof flipped, " - injected fault: bit %d of byte %zu flipped", bit, at);
+            why = flipped;
         }
         log_bytes(hex, sizeof hex, rx, rxlen);
-        gb_log(b, "i2c%d 0x%02X %s: read  [%s]", bus, addr, p->name, hex);
+        gb_log(b, "i2c%d 0x%02X %s: read  [%s]%s", bus, addr, p->name, hex, why);
     }
     return 0;
 }
@@ -313,15 +501,36 @@ int gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len)
         if (c->spi_bus == bus && c->spi_dev == dev) { p = c; break; }
     }
     log_bytes(hex_tx, sizeof hex_tx, buf, len);
-    if (!p || p->fault == GB_FAULT_UNPLUGGED || !p->ops->spi_xfer) {
-        /* A floating MISO line reads as all ones. The transfer itself succeeds. */
+    int loose = p && p->fault == GB_FAULT_NACK && fault_hits(p);
+    if (!p || p->fault == GB_FAULT_UNPLUGGED || !p->ops->spi_xfer || loose) {
+        /* A floating MISO line reads as all ones. The transfer itself succeeds:
+         * SPI has no acknowledge, so the program cannot tell unless it checks. */
         memset(buf, 0xFF, len);
-        gb_log(b, "spi%d.%d: tx [%s], nothing answered", bus, dev, hex_tx);
+        if (loose) p->fx.injected++;
+        gb_log(b, "spi%d.%d: tx [%s], nothing answered%s", bus, dev, hex_tx,
+               loose ? " - injected fault: loose wire" : "");
         return 0;
     }
-    int rc = p->ops->spi_xfer(p, buf, len);
+    uint8_t key[GB_FAULT_TX];
+    size_t klen = len < GB_FAULT_TX ? len : GB_FAULT_TX;
+    memcpy(key, buf, klen);
+    const char *why = "";
+    char flipped[64] = "";
+    int rc = 0;
+    if (p->fault == GB_FAULT_STUCK && frozen_get(p, key, klen, buf, len)) {
+        why = " - injected fault: stuck, repeating a frozen value";
+    } else {
+        rc = p->ops->spi_xfer(p, buf, len);
+        if (p->fault == GB_FAULT_STUCK) frozen_put(p, key, klen, buf, len);
+    }
+    if (p->fault == GB_FAULT_BITFLIP && len && fault_hits(p)) {
+        int bit;
+        size_t at = flip_bit(p, buf, len, &bit);
+        snprintf(flipped, sizeof flipped, " - injected fault: bit %d of byte %zu flipped", bit, at);
+        why = flipped;
+    }
     log_bytes(hex_rx, sizeof hex_rx, buf, len);
-    gb_log(b, "spi%d.%d %s: tx [%s] rx [%s]", bus, dev, p->name, hex_tx, hex_rx);
+    gb_log(b, "spi%d.%d %s: tx [%s] rx [%s]%s", bus, dev, p->name, hex_tx, hex_rx, why);
     return rc;
 }
 
@@ -338,6 +547,12 @@ void gb_part_drive(gb_part_t *p, int idx, int level)
     if (idx < 0 || idx >= p->npins) return;
     gb_board_t *b = p->board;
     int pin = p->pins[idx];
+    /* During an injected glitch the pin shows noise; the part's own level
+     * takes effect when the glitch ends. */
+    if (p->fx.glitching && p->fx.saved_ext[idx] != GB_NOT_GLITCHED) {
+        p->fx.saved_ext[idx] = level;
+        return;
+    }
     /* Several parts may share a pin. The last driver wins. */
     b->pins[pin].ext = level;
     pin_update(b, pin);
@@ -390,12 +605,15 @@ int gb_part_set(gb_board_t *b, const char *name, const char *key, double value)
 {
     gb_part_t *p = gb_part_find(b, name);
     if (!p) return -1;
-    if (!strcmp(key, "fault")) {
-        p->fault = (int)value;
-        if (p->fault == GB_FAULT_UNPLUGGED)
-            for (int k = 0; k < p->npins; k++) gb_part_drive(p, k, GB_FLOAT);
-        gb_log(b, "%s: %s", p->name, p->fault ? "unplugged" : "plugged back in");
-        if (!p->fault && p->ops->set) p->ops->set(p, "replug", 1);
+    if (!strcmp(key, "fault")) return set_fault(p, (int)value);
+    if (!strcmp(key, "fault_rate")) {
+        if (!(value >= 0 && value <= 1)) return -1;
+        p->fx.rate = value;
+        b->version++;
+        return 0;
+    }
+    if (!strcmp(key, "fault_seed")) {
+        b->rng = value > 0 ? (uint64_t)value : GB_RNG_SEED;
         return 0;
     }
     if (p->fault == GB_FAULT_UNPLUGGED || !p->ops->set) return -1;
@@ -453,7 +671,8 @@ uint64_t gb_run_timers(gb_board_t *b, uint64_t now_ns)
         gb_timer_t t = b->timers[best];
         b->timers[best].used = 0;
         gb_set_time(b, t.at_ns);
-        if (t.part->ops->timer && t.part->fault != GB_FAULT_UNPLUGGED) t.part->ops->timer(t.part, t.id);
+        if (t.id >= GB_FAULT_TIMER_ON) fault_timer(t.part, t.id);
+        else if (t.part->ops->timer && t.part->fault != GB_FAULT_UNPLUGGED) t.part->ops->timer(t.part, t.id);
     }
     gb_set_time(b, now_ns);
     return gb_next_deadline(b);
@@ -533,6 +752,20 @@ static int add_part(gb_board_t *b, char *line, int lineno, char *err, size_t err
         free(p);
         return -1;
     }
+    /* A board file may start a part faulty: fault=bitflip fault_rate=0.5 */
+    p->fx.rate = gb_cfg_num(p, "fault_rate", 0.3);
+    if (!(p->fx.rate >= 0 && p->fx.rate <= 1)) {
+        snprintf(err, errlen, "line %d: fault_rate must be between 0 and 1", lineno);
+        return -1;
+    }
+    if ((v = gb_cfg(p, "fault", NULL))) {
+        int f = gb_fault_parse(v);
+        if (f < 0) {
+            snprintf(err, errlen, "line %d: unknown fault '%s' (none, unplugged, nack, bitflip, stuck, glitch)", lineno, v);
+            return -1;
+        }
+        set_fault(p, f);
+    }
     return 0;
 }
 
@@ -594,7 +827,8 @@ void gb_part_json(gb_part_t *p, gb_buf_t *out)
     gb_buf_json_str(out, p->ops->type);
     gb_buf_printf(out, ",\"label\":");
     gb_buf_json_str(out, gb_cfg(p, "label", p->name));
-    gb_buf_printf(out, ",\"fault\":%d,\"pins\":[", p->fault);
+    gb_buf_printf(out, ",\"fault\":%d,\"fault_name\":\"%s\",\"fault_rate\":%.3f,\"injected\":%llu,\"pins\":[",
+                  p->fault, gb_fault_name(p->fault), p->fx.rate, (unsigned long long)p->fx.injected);
     for (int k = 0; k < p->npins; k++) gb_buf_printf(out, "%s%d", k ? "," : "", p->pins[k]);
     gb_buf_printf(out, "]");
     if (p->i2c_addr >= 0) gb_buf_printf(out, ",\"i2c\":{\"bus\":%d,\"addr\":%d}", p->i2c_bus, p->i2c_addr);

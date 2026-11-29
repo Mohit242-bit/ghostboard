@@ -161,8 +161,14 @@ static void handle(int fd)
             query_get(query, "value", value, sizeof value)) {
             respond_text(fd, 400, "need part, key and value\n");
         } else {
+            /* Faults may be given by name: value=bitflip */
+            double v = strtod(value, NULL);
+            if (!strcmp(key, "fault")) {
+                int f = gb_fault_parse(value);
+                v = f < 0 ? -1 : f;
+            }
             gbd_lock();
-            int rc = gb_part_set(g_board, part, key, strtod(value, NULL));
+            int rc = gb_part_set(g_board, part, key, v);
             gbd_unlock();
             if (rc) respond_text(fd, 400, "unknown part or key, or the part is unplugged\n");
             else respond_text(fd, 200, "ok\n");

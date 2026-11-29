@@ -1,0 +1,13 @@
+# Electrical noise on the I2C bus damages readings. A program that checks the
+# SHT3x's CRC must throw them away instead of printing them.
+# (temp-humidity-sht3x-crc is QNX's sample with docs/upstream/0002 applied.)
+board temp-humidity-sht3x
+run temp-humidity-sht3x-crc
+expect output ~ Temp: 24\.50 within 5
+set climate fault_seed 7
+set climate fault_rate 1
+set climate fault bitflip
+expect output ~ CRC mismatch, reading discarded within 5
+set climate fault none
+set climate temp 30
+expect output ~ Temp: 30\.00 within 5

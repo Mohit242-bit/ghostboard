@@ -1,6 +1,6 @@
 id: ghostboard-no-hardware
 title: Run QNX's Raspberry Pi Hardware Samples with No Hardware
-summary: Blink an LED, press a button, read a sensor and unplug it on QNX 8.0 in QEMU, using QNX's own hardware samples and GhostBoard's virtual drivers.
+summary: Blink an LED, press a button, read a sensor, then break it on purpose, on QNX 8.0 in QEMU, using QNX's own hardware samples and GhostBoard's virtual drivers.
 categories: Getting Started, Camera & Sensors
 tags: beginner
 platforms: QEMU
@@ -123,12 +123,29 @@ tools/ghost tty /data/ghostboard/samples/light-sensor-bh1750
 
 The program prints `lux: 300`. Move the **light** slider in the browser and the number changes. The page's log shows what crossed the bus, for example `i2c1 0x23 light: read [01 68]`. The sensor reports 1.2 counts per lux, so 0x0168 = 360 counts = 300 lux.
 
-## Unplug the sensor
-Duration: 3:00
+## Break the hardware
+Duration: 5:00
 
-With the light-sensor program still running, press **unplug** on the sensor in the browser (or run `tools/ghost set light fault 1`).
+Real parts fail. A wire works loose, or noise corrupts a bit. GhostBoard can do this on purpose.
 
-The next transfer is not acknowledged and the program prints an error. Press **plug in** again to reconnect. Real hardware fails like this when a wire comes loose. A virtual part lets you test that your code handles it.
+With the light-sensor program still running, choose **unplug** in the sensor's fault menu in the browser, or run `tools/ghost fault light unplugged`. The next transfer is not acknowledged. The program prints `Failed to read bytes` and exits. One loose wire ends it. Choose **healthy** again to plug the sensor back in.
+
+Now try noise on a sensor that sends a checksum:
+
+```bash
+tools/ghost start temp-humidity-sht3x
+tools/ghost tty /data/ghostboard/samples/temp-humidity-sht3x
+```
+
+In another terminal:
+
+```bash
+tools/ghost fault climate bitflip 0.3
+```
+
+About one reading in three now has one bit flipped. Watch the output. Now and then a wrong temperature appears, printed as if it were real. The bench log marks each damaged reading, and says `CHECKSUM WRONG`. The SHT3x sends a CRC with each value, and this sample never checks it. Stop the program with Ctrl+C. Then run `temp-humidity-sht3x-crc`, which is the same sample with the check added, and the damaged readings are discarded.
+
+To run every sample against every fault and get a graded report, use `tests/chaos/campaign.py`.
 
 ## Write a hardware test
 Duration: 5:00

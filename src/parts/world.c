@@ -113,9 +113,9 @@ static void feed_sensors(gb_part_t *p)
     rover_t *s = p->state;
     s->range = gb_rover_raycast(s);
     gb_part_t *sonar = gb_part_find(p->board, gb_cfg(p, "sonar", ""));
-    if (sonar && sonar->ops->set && !sonar->fault) sonar->ops->set(sonar, "distance", s->range * 100.0);
+    if (sonar && sonar->ops->set && sonar->fault != GB_FAULT_UNPLUGGED) sonar->ops->set(sonar, "distance", s->range * 100.0);
     gb_part_t *imu = gb_part_find(p->board, gb_cfg(p, "imu", ""));
-    if (imu && imu->ops->set && !imu->fault) {
+    if (imu && imu->ops->set && imu->fault != GB_FAULT_UNPLUGGED) {
         /* Compass heading grows clockwise; the maths angle grows counter-clockwise. */
         imu->ops->set(imu, "heading", fmod(-s->th * 180.0 / PI + 3600.0, 360.0));
         imu->ops->set(imu, "gz", -s->omega * 180.0 / PI);
@@ -127,7 +127,7 @@ void gb_rover_step(gb_part_t *p, double dt)
     rover_t *s = p->state;
     double a = 0, b = 0;
     gb_part_t *mot = gb_part_find(p->board, gb_cfg(p, "motors", ""));
-    if (mot && !mot->fault) gb_drv8833_speeds(mot, &a, &b);
+    if (mot && mot->fault != GB_FAULT_UNPLUGGED) gb_drv8833_speeds(mot, &a, &b);
     double vr = a * s->v_max, vl = s->left_sign * b * s->v_max;
     double v = (vr + vl) / 2.0;
     s->omega = (vr - vl) / s->wheel_base;

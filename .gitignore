@@ -3,3 +3,5 @@ third_party/
 .dev/
 *.o
 *.kev
+__pycache__/
+*.pyc

@@ -79,6 +79,24 @@ typedef struct gb_part_ops {
     void (*timer)(gb_part_t *p, int id);
 } gb_part_ops_t;
 
+/* Fault-injection state the core keeps for every part (see gb_part_set "fault"). */
+#define GB_FAULT_TX     16
+#define GB_FAULT_RX     64
+#define GB_FAULT_FROZEN 8
+typedef struct {
+    double   rate;              /* probability per transfer (nack, bitflip), or glitch density */
+    uint64_t injected;          /* how many times a fault actually changed something */
+    uint8_t  last_tx[GB_FAULT_TX];
+    uint8_t  last_tx_len;       /* the part's most recent I2C write: the request a later read answers */
+    int      nfrozen;           /* stuck: responses captured since the fault was set */
+    struct {
+        uint8_t tx[GB_FAULT_TX], txlen;
+        uint8_t rx[GB_FAULT_RX], rxlen;
+    } frozen[GB_FAULT_FROZEN];
+    int      glitching;         /* glitch: a spurious pulse is on the pins now */
+    int      saved_ext[GB_MAX_PART_PINS];
+} gb_fault_t;
+
 struct gb_part {
     const gb_part_ops_t *ops;
     gb_board_t *board;
@@ -94,6 +112,7 @@ struct gb_part {
     int   i2c_bus, i2c_addr;
     int   spi_bus, spi_dev;
     int   fault;        /* GB_FAULT_* */
+    gb_fault_t fx;
     void *state;
 };
 
@@ -170,7 +189,19 @@ const gb_part_ops_t *gb_find_ops(const char *type);
 int  gb_num_ops(void);
 const gb_part_ops_t *gb_ops_at(int i);
 
-/* Fault knobs any part can honour, set through gb_part_set(name, "fault", n). */
-enum { GB_FAULT_NONE = 0, GB_FAULT_UNPLUGGED = 1 };
+/* Faults any part can suffer, set through gb_part_set(name, "fault", n).
+ * The core applies them, so every part model gets them for free:
+ *   unplugged  the part is gone: I2C NACKs, SPI reads 0xFF, pins float
+ *   nack       a loose wire: each I2C transfer NACKs with probability fault_rate
+ *   bitflip    electrical noise: each read has one bit flipped with probability fault_rate
+ *   stuck      a frozen sensor: reads keep returning what they returned when the fault was set
+ *   glitch     a noisy input: short spurious pulses on the part's pins (fault_rate sets how often)
+ * gb_part_set(name, "fault_rate", r) and (any part) "fault_seed" make campaigns repeatable. */
+enum {
+    GB_FAULT_NONE = 0, GB_FAULT_UNPLUGGED = 1, GB_FAULT_NACK = 2, GB_FAULT_BITFLIP = 3,
+    GB_FAULT_STUCK = 4, GB_FAULT_GLITCH = 5, GB_FAULT_COUNT
+};
+const char *gb_fault_name(int fault);
+int gb_fault_parse(const char *name);     /* name or number; -1 if unknown */
 
 #endif

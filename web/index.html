@@ -23,7 +23,9 @@ main{padding:8px 16px 24px;display:grid;gap:14px;grid-template-columns:minmax(0,
 .part .name{font-weight:600}
 .part .meta{color:var(--mute);font-size:12px;margin-bottom:8px}
 .part .body{display:flex;flex-direction:column;align-items:center;gap:8px;min-height:60px;justify-content:center}
-.plug{position:absolute;top:10px;right:10px;font-size:11px;border:1px solid var(--line);background:none;color:var(--mute);border-radius:6px;padding:2px 6px;cursor:pointer}
+.plug{position:absolute;top:10px;right:10px;font-size:11px;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:6px;padding:2px 4px;cursor:pointer;max-width:96px}
+.part.faulty{border-color:var(--bad)}
+.part.faulty .plug{color:var(--bad);border-color:var(--bad)}
 .led{width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--pin0);transition:background .05s,box-shadow .05s}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center}
 button.key{min-width:40px;min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer;touch-action:manipulation}
@@ -81,14 +83,25 @@ function slider(part, key, label, min, max, step, unit) {
   return l;
 }
 // Explain common bus transactions in plain words.
+const crc8 = d => { let c = 0xFF; for (const x of d) { c ^= x; for (let i = 0; i < 8; i++) c = c & 0x80 ? ((c << 1) ^ 0x31) & 0xFF : (c << 1) & 0xFF; } return c; };
+const FAULT_WHY = {
+  "loose wire": "fault injection: the transfer failed. A robust program reports it and retries",
+  "stuck": "fault injection: the sensor is frozen, the program sees an old value and cannot tell",
+  "flipped": "fault injection: noise corrupted this reading. Only a checksum or a sanity check can catch it",
+};
 function explain(t) {
+  const what = decode(t);
+  if (t.includes("injected fault")) for (const k in FAULT_WHY) if (t.includes(k)) return what ? `${what}. ${FAULT_WHY[k]}` : FAULT_WHY[k];
+  return what;
+}
+function decode(t) {
   const m = t.match(/(i2c\d) 0x([0-9A-F]{2}) (\S+): (write|read)\s+\[([^\]]*)\]/);
   if (!m) return "";
   const a = m[2], dir = m[4], b = m[5].split(" ").map(x => parseInt(x, 16));
   if (a === "23" && dir === "write") return ({0x10: "start continuous high-resolution measuring", 0x01: "power on", 0x00: "power down"})[b[0]] || "";
   if (a === "23" && dir === "read") return `raw ${b[0] << 8 | b[1]} ÷ 1.2 = ${Math.round((b[0] << 8 | b[1]) / 1.2)} lux`;
   if (a === "44" && dir === "write") return ({0x2C06: "measure once, high repeatability", 0x3093: "stop periodic mode", 0x30A2: "soft reset"})[b[0] << 8 | b[1]] || "";
-  if (a === "44" && dir === "read" && b.length >= 5) return `${(-45 + 175 * (b[0] << 8 | b[1]) / 65535).toFixed(2)} °C, ${(100 * (b[3] << 8 | b[4]) / 65535).toFixed(1)} % RH, checksums ok`;
+  if (a === "44" && dir === "read" && b.length >= 5) return `${(-45 + 175 * (b[0] << 8 | b[1]) / 65535).toFixed(2)} °C, ${(100 * (b[3] << 8 | b[4]) / 65535).toFixed(1)} % RH, ${crc8(b.slice(0, 2)) === b[2] && crc8(b.slice(3, 5)) === b[5] ? "checksums ok" : "CHECKSUM WRONG: this reading is damaged"}`;
   if (a === "48" && dir === "write") return `select input ${b[0] & 3}${b[0] & 0x40 ? ", analog output on" : ""}${b.length > 1 ? ", DAC = " + b[1] : ""}`;
   if (a === "48" && dir === "read") return "first byte is the previous conversion";
   if (a === "28" && dir === "write" && b[0] === 0x3D) return b.length > 1 ? "operating mode = " + (b[1] === 0x0C ? "NDOF fusion" : b[1] === 0 ? "config" : b[1]) : "point at mode register";
@@ -168,14 +181,20 @@ function draw(st) {
   for (const p of st.parts) {
     let c = cards[p.name];
     if (!c) {
-      c = cards[p.name] = el("section", "card part", `<button class="plug"></button><div class="name"></div><div class="meta"></div><div class="body"></div>`);
+      c = cards[p.name] = el("section", "card part", `<select class="plug" title="inject a fault"></select><div class="name"></div><div class="meta"></div><div class="body"></div>`);
       $(".name", c).textContent = p.label;
       $(".meta", c).textContent = p.type + (p.i2c ? ` · i2c${p.i2c.bus} 0x${p.i2c.addr.toString(16)}` : p.spi ? ` · spi${p.spi.bus}.${p.spi.dev}` : p.pins.length ? ` · GPIO ${p.pins.join(", ")}` : "");
-      $(".plug", c).onclick = () => send(p.name, "fault", c.classList.contains("unplugged") ? 0 : 1);
+      const bus = p.i2c || p.spi, sel = $(".plug", c);
+      const opts = [["none", "healthy"], ["unplugged", "unplug"]].concat(bus ? [["nack", "loose wire"], ["bitflip", "bit flips"], ["stuck", "stuck value"]] : []).concat(p.pins.length ? [["glitch", "glitches"]] : []);
+      for (const [v, t] of opts) { const o = el("option", "", t); o.value = v; sel.append(o); }
+      sel.onchange = () => send(p.name, "fault", sel.value);
       $("#parts").append(c);
     }
     c.classList.toggle("unplugged", p.fault === 1);
-    $(".plug", c).textContent = p.fault === 1 ? "plug in" : "unplug";
+    c.classList.toggle("faulty", p.fault > 1);
+    const sel = $(".plug", c);
+    if (document.activeElement !== sel) sel.value = p.fault_name;
+    sel.title = p.fault ? `${p.fault_name}: ${p.injected} reading(s) affected so far` : "inject a fault";
     (R[p.type] || ((p, b) => b.textContent = JSON.stringify(p.s)))(p, $(".body", c));
   }
   if (st.log_seq !== draw.seq) { draw.seq = st.log_seq; pullLog(); }

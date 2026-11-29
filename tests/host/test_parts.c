@@ -447,13 +447,110 @@ static void test_declarative_chips(void)
     gb_board_free(e);
 }
 
+static unsigned popcount8(unsigned v) { unsigned n = 0; for (; v; v &= v - 1) n++; return n; }
+
+static unsigned bh1750_read(gb_board_t *b)
+{
+    uint8_t rx[2] = {0, 0};
+    if (gb_app_i2c(b, 1, 0x23, NULL, 0, rx, 2)) return 0xFFFFFFFFu;
+    return (unsigned)(rx[0] << 8 | rx[1]);
+}
+
+static void test_faults(void)
+{
+    g_test = "faults";
+    CHECK(gb_fault_parse("bitflip") == GB_FAULT_BITFLIP && gb_fault_parse("unplug") == GB_FAULT_UNPLUGGED);
+    CHECK(gb_fault_parse("4") == GB_FAULT_STUCK && gb_fault_parse("melted") == -1 && gb_fault_parse("9") == -1);
+
+    gb_board_t *b = board("bh1750 name=l addr=0x23 lux=1000\n");
+    uint8_t op = 0x10;
+    gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0);        /* continuous H-resolution, as the sample does */
+    CHECK(bh1750_read(b) == 1200);
+
+    /* nack: at rate 1 every transfer fails, at rate 0 none does. */
+    gb_part_set(b, "l", "fault_rate", 1);
+    CHECK(gb_part_set(b, "l", "fault", GB_FAULT_NACK) == 0);
+    CHECK(bh1750_read(b) == 0xFFFFFFFFu && bh1750_read(b) == 0xFFFFFFFFu);
+    gb_part_set(b, "l", "fault_rate", 0);
+    CHECK(bh1750_read(b) == 1200);
+    CHECK(gb_part_set(b, "l", "fault_rate", 1.5) == -1);
+
+    /* bitflip: exactly one bit differs from the true reading. */
+    gb_part_set(b, "l", "fault_rate", 1);
+    gb_part_set(b, "l", "fault", GB_FAULT_BITFLIP);
+    for (int i = 0; i < 20; i++) {
+        unsigned v = bh1750_read(b);
+        CHECK(popcount8((v ^ 1200) & 0xFF) + popcount8((v ^ 1200) >> 8) == 1);
+    }
+
+    /* stuck: the value read when the fault was set comes back after the light changes. */
+    gb_part_set(b, "l", "fault", GB_FAULT_STUCK);
+    CHECK(bh1750_read(b) == 1200);
+    gb_part_set(b, "l", "lux", 2000);
+    CHECK(bh1750_read(b) == 1200 && bh1750_read(b) == 1200);
+    gb_part_set(b, "l", "fault", GB_FAULT_NONE);
+    CHECK(bh1750_read(b) == 2400);
+    CHECK(gb_part_find(b, "l")->fx.injected > 20);
+    CHECK(has(json_of(b, "l"), "\"fault_name\":\"none\""));
+    gb_board_free(b);
+
+    /* Same seed, same faults: a campaign can be repeated exactly. */
+    unsigned seq[2][8];
+    for (int run = 0; run < 2; run++) {
+        gb_board_t *r = board("bh1750 name=l addr=0x23 lux=1000 fault=bitflip fault_rate=0.5\n");
+        gb_part_set(r, "l", "fault_seed", 42);
+        gb_app_i2c(r, 1, 0x23, &op, 1, NULL, 0);
+        for (int i = 0; i < 8; i++) seq[run][i] = bh1750_read(r);
+        gb_board_free(r);
+    }
+    CHECK(!memcmp(seq[0], seq[1], sizeof seq[0]));
+
+    /* SHT3x: CRC-8 catches every single-bit error, so a program that checks it never prints a corrupted value. */
+    gb_board_t *s = board("sht3x name=c addr=0x44 temp=25 humidity=50 fault=bitflip fault_rate=1\n");
+    for (int i = 0; i < 50; i++) {
+        uint8_t rx[6];
+        gb_app_i2c(s, 1, 0x44, (const uint8_t[]){ 0x2C, 0x06 }, 2, NULL, 0);
+        CHECK(gb_app_i2c(s, 1, 0x44, NULL, 0, rx, 6) == 0);
+        CHECK(rx[2] != gb_crc8_sht(rx, 2) || rx[5] != gb_crc8_sht(rx + 3, 2));
+    }
+    gb_board_free(s);
+
+    /* SPI has no acknowledge: a loose wire reads as 0xFF and the transfer "succeeds". */
+    gb_board_t *j = board("mcp3008 name=j spi=0.0 fault=nack fault_rate=1\n");
+    uint8_t buf[3] = { 0x01, 0x80, 0x00 };
+    CHECK(gb_app_spi(j, 0, 0, buf, 3) == 0 && buf[1] == 0xFF && buf[2] == 0xFF);
+    gb_board_free(j);
+
+    /* glitch: spurious edges on an input while active, none after it is cleared. */
+    gb_board_t *g = board("button name=btn pin=20\n");
+    gb_app_set_func(g, 20, GB_FUNC_IN);
+    gb_app_set_pud(g, 20, GB_PUD_UP);
+    g_edge_n = 0;
+    gb_board_set_edge_hook(g, on_edge, NULL);
+    gb_part_set(g, "btn", "fault_rate", 1);
+    gb_part_set(g, "btn", "fault", GB_FAULT_GLITCH);
+    for (uint64_t t = 0; t < 2000000000ULL; t += 1000000ULL) gb_run_timers(g, t);
+    CHECK(g_edge_n >= 4);
+    gb_part_set(g, "btn", "fault", GB_FAULT_NONE);
+    int n = g_edge_n;
+    CHECK(gb_app_read(g, 20) == 1);                 /* back to the pull-up level */
+    for (uint64_t t = 2000000000ULL; t < 3000000000ULL; t += 1000000ULL) gb_run_timers(g, t);
+    CHECK(g_edge_n == n);
+    gb_board_free(g);
+
+    char err[160];
+    gb_board_t *e = gb_board_new();
+    CHECK(gb_board_load_text(e, "bh1750 name=x addr=0x23 fault=melted\n", err, sizeof err) == -1 && has(err, "unknown fault"));
+    gb_board_free(e);
+}
+
 int main(void)
 {
     static void (*const tests[])(void) = {
         test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
-        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips, test_faults,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
     printf("%d checks, %d failed\n", g_checks, g_failed);

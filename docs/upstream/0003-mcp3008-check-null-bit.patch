@@ -1,0 +1,17 @@
+--- a/mcp-3008-joystick/c/src/mcp-3008-joystick.c
++++ b/mcp-3008-joystick/c/src/mcp-3008-joystick.c
+@@ -53,6 +53,14 @@
+         return 0;
+     }
+ 
++    // The MCP3008 drives a null bit (0) just before the result (datasheet
++    // figure 6-1). A missing or disconnected chip leaves MISO floating high,
++    // so the null bit reads 1. SPI has no acknowledge: this is the only sign.
++    if (read_buffer[1] & 0x04) {
++        fprintf(stderr, "MCP3008: null bit not low, chip not answering\n");
++        return 0;
++    }
++
+     // Extract 10-bit result from returned bytes
+     *result = ((read_buffer[1] & 0x03) << 8) | read_buffer[2];
+     return 1;

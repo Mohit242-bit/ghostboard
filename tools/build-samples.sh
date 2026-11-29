@@ -53,13 +53,18 @@ b fastled-demo-reel    $H/led-strip-matrix/mini_fastled/demo-reel-100/demo-reel-
 # libraries (docs/upstream/*.patch). The official samples above use the
 # libraries exactly as QNX ships them.
 P=build/patched
-rm -rf "$P" && mkdir -p "$P" && cp -r $H/common "$P/" && (cd "$P" && for f in ../../docs/upstream/*.patch; do patch -s -p1 < "$f"; done)
+rm -rf "$P" && mkdir -p "$P" && cp -r $H/common $H/temp-humidity-sht3x $H/mcp-3008-joystick "$P/" && (cd "$P" && for f in ../../docs/upstream/*.patch; do patch -s -p1 < "$f"; done)
 GPIO=$P/common/rpi_gpio/rpi_gpio.c
 I2C=$P/common/rpi_i2c/rpi_i2c.c
 INC="-I$P/common/system/gpio -I$P/common/rpi_gpio/public -I$P/common/rpi_i2c/public -I$P/common/rpi_spi/public"
 # GhostBoard's own example: a robot program built only on QNX's client libraries.
 b rover                examples/rover/rover.c $GPIO $I2C
 b mcp9808              examples/chip-demo/mcp9808.c $I2C
+# Two samples with a check added (docs/upstream/0002 and 0003), built against
+# the official libraries so the check is the only difference: the
+# fault-injection campaign compares each with the original.
+b temp-humidity-sht3x-crc $P/temp-humidity-sht3x/c/src/temp-humidity-sht3x.c $H/common/rpi_i2c/rpi_i2c.c
+b mcp3008-joystick-checked $P/mcp-3008-joystick/c/src/mcp-3008-joystick.c $H/common/rpi_spi/rpi_spi.c
 b i2c_lock_repro        tests/target/i2c_lock_repro.c $H/common/rpi_i2c/rpi_i2c.c
 echo "samples built: $ok, failed: $bad"
 [ $bad -eq 0 ]

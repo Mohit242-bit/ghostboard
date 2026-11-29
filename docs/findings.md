@@ -14,6 +14,18 @@ Neither shows up on a bench with a healthy driver. Both show up the first time a
 
 The official samples in the conformance suite are built against the libraries exactly as QNX ships them. GhostBoard's own examples (`examples/`) are built against the patched copy.
 
+## Found by fault injection on QNX 8.0
+
+GhostBoard injected faults into the virtual parts while the official samples ran unmodified (`tests/chaos/campaign.py`; full table in [robustness.md](robustness.md)).
+
+**C. `temp-humidity-sht3x` prints corrupted readings as valid.** The SHT3x sends a CRC-8 after each 16-bit value. The sample reads the CRC bytes into its buffer and never checks them. With one bit flipped on the bus, it printed values such as `Temp: 21.77°C` for a true 24.5 °C, and nothing marked them as wrong. CRC-8 detects every single-bit error, so the fix is a few lines: [`upstream/0002-sht3x-check-crc.patch`](upstream/0002-sht3x-check-crc.patch). The patched program is built as `temp-humidity-sht3x-crc`. Under the same seeded fault it discards every damaged reading, and the campaign grades it "detected" instead of "silent corruption".
+
+**D. `light-sensor-bh1750` and `pcf8591-10kpot` exit on their first failed read.** The BH1750 sample's `main()` returns `-1` the first time `smbus_read_block()` fails. The PCF8591 sample returns `EXIT_FAILURE` without printing anything. On a real board, one NACK ends the program, whether it comes from a loose jumper wire or from a driver restart. The SHT3x sample, by contrast, prints an error and tries again on the next cycle. For a tutorial this may be a deliberate simplification. For code copied into a product, it is the difference between a glitch and an outage.
+
+**E. `mcp3008-joystick` cannot tell a missing chip from a reading.** SPI has no acknowledge. With the MCP3008 unplugged, or with a loose MISO wire, the line floats high and the sample prints `Joystick X: 1023, Y: 1023` as a real stick position. Yet the chip does give a sign of life. Just before the 10-bit result, it drives a *null bit* low (datasheet figure 6-1), and a floating line reads that bit as 1. Checking one bit turns "silent corruption" into "detected": [`upstream/0003-mcp3008-check-null-bit.patch`](upstream/0003-mcp3008-check-null-bit.patch), built as `mcp3008-joystick-checked`.
+
+**F. `ultrasonic` hangs forever after one lost echo.** The sample sends a trigger, then blocks in `MsgReceivePulse()` until the echo edges arrive, with no timeout. When the sensor is unplugged, no echo comes. The program then waits forever, and it does not resume when the sensor is plugged back in, because only the echo handler sends the next trigger. On QNX the standard remedy is a kernel timeout on the blocking call: `TimerTimeout()` with `_NTO_TIMEOUT_RECEIVE`, then send the trigger again. GhostBoard's rover example (`examples/rover`) handles a missing echo this way: it stops the motors, keeps trying, and drives on when the echo returns. Noise on the echo line (the `glitch` fault) has a second effect. The program prints false distances, such as `3.30 cm` for a true 120 cm, and it showed no correct distance in the 6 s after the noise stopped.
+
 The findings below come from the models and still need checking on real hardware.
 
 ## 1. `imu-icm20948`: printed values look twice too large

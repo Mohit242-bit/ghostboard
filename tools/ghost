@@ -11,6 +11,7 @@
 #   ghost tty <command...>   the same, with a terminal (programs then print line by line)
 #   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
 #   ghost set <part> <key> <value>
+#   ghost fault <part> <none|unplugged|nack|bitflip|stuck|glitch> [rate]
 #   ghost state | log | parts
 #
 # The VM's SSH and bench ports are forwarded to 127.0.0.1 only.
@@ -198,8 +199,12 @@ sh) shift; tsh "$@" ;;
 tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;
 set) [ $# -eq 4 ] || die "usage: ghost set <part> <key> <value>"; api "/api/set?part=$2&key=$3&value=$4" ;;
+fault)
+    [ $# -ge 3 ] || die "usage: ghost fault <part> <none|unplugged|nack|bitflip|stuck|glitch> [rate 0..1]"
+    [ $# -ge 4 ] && { api "/api/set?part=$2&key=fault_rate&value=$4" >/dev/null || die "bad rate: $4"; }
+    api "/api/set?part=$2&key=fault&value=$3" ;;
 state) api /api/state; echo ;;
 log) api "/api/log?after=${2:-0}"; echo ;;
 parts) api /api/parts; echo ;;
-*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

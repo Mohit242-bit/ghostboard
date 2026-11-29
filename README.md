@@ -37,7 +37,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **Hardware tests as scripts**: `tests/conformance/scenario.py scenarios/*.scn` runs a test like "press the button, expect the LED on within 2 s" against a program on QNX. See `scenarios/`.
 - **Crash recovery under SLM**: GhostBoard runs under QNX's System Launch and Monitor. Kill a driver with `tools/ghost crash i2c-ghost` and SLM restarts it; the I2C and SPI drivers reconnect to a restarted `ghostd` by themselves. A program built on the patched client library recovers on its next read (see `crash-recovery` in [docs/conformance.md](docs/conformance.md)).
 - **Two bugs found in QNX's sample client libraries** by crashing the virtual drivers, with a reproducer and a fix: see [docs/findings.md](docs/findings.md).
-- **Fault knob**: unplug any part and watch your code handle the NACK.
+- **Fault injection**: break any part on purpose while the program runs unmodified on QNX. The faults are a loose wire (NACKs), a flipped bit, a stuck sensor, input glitches, or the part unplugged. `tests/chaos/campaign.py` runs each program against each fault and grades the result, from *tolerated* down to *silent corruption*. That is the fault-injection testing that safety standards such as ISO 26262 ask for, with no lab. See [docs/faults.md](docs/faults.md) and the generated [docs/robustness.md](docs/robustness.md).
 
 ## Quick start
 
@@ -64,6 +64,7 @@ Open `http://127.0.0.1:8080/` to see the bench.
 make test                       # host unit tests, plain gcc with ASan/UBSan, no QNX needed
 make fuzz                       # libFuzzer with ASan/UBSan over every part model (needs clang)
 tests/conformance/run.py        # official samples on the QNX target
+tests/chaos/campaign.py         # fault-injection campaign on the QNX target
 ```
 
 ## Evidence of QNX use
@@ -77,7 +78,8 @@ tests/conformance/run.py        # official samples on the QNX target
 | Native message passing between drivers and daemon | `src/ghostd/ipc.c` (`name_attach`, `MsgReceive`), `include/gb_ipc.h` |
 | Supervision and restart with QNX SLM | `tools/ghost` (`slm_config`), `tests/conformance/run.py` (`t_crash_recovery`) |
 | Drivers reconnect after the server restarts (`EBADF`/`ESRCH` on `MsgSend`) | `src/i2c-ghost/i2c_ghost.c` (`reconnect`), `src/spi-ghost/spi_ghost.c` (`ghost_xfer`) |
-| Runs on QNX 8.0 | `docs/conformance.md`, generated on the target |
+| Faults injected under unmodified QNX programs | `src/core/board.c` (`set_fault`, `gb_app_i2c`), `tests/chaos/campaign.py` |
+| Runs on QNX 8.0 | `docs/conformance.md` and `docs/robustness.md`, generated on the target |
 
 ## Limits
 

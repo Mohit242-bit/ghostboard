@@ -74,7 +74,7 @@ cmd_down() {
 cmd_deploy() {
     local out="$ROOT/build/$ARCH"
     [ -x "$out/ghostd" ] || die "nothing built. Run: make"
-    tsh "mkdir -p $TDIR/boards $TDIR/samples" || die "target not reachable. Run: ghost up"
+    tsh "mkdir -p $TDIR/boards $TDIR/samples $TDIR/chips" || die "target not reachable. Run: ghost up"
     # Stop running copies first: a busy executable cannot be replaced.
     cmd_stop
     # Remove the old binaries first: a file that was just executing can stay
@@ -82,6 +82,7 @@ cmd_deploy() {
     tsh "cd $TDIR && rm -f ghostd i2c-ghost spi-ghost"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out/ghostd" "$out/i2c-ghost" "$out/spi-ghost" "root@127.0.0.1:$TDIR/" || die "copy failed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
+    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/chips/*.chip "root@127.0.0.1:$TDIR/chips/" || die "copy failed"
     if ls "$out"/samples/* >/dev/null 2>&1; then
         scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out"/samples/* "root@127.0.0.1:$TDIR/samples/" || die "copy failed"
     fi

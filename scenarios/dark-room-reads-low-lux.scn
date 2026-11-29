@@ -1,0 +1,6 @@
+# Does the sensor driver follow the room getting dark?
+board light-sensor-bh1750
+run light-sensor-bh1750
+expect output ~ lux: 300\b within 5
+set light lux 5
+expect output ~ lux: 5\b within 5

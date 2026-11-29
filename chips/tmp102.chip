@@ -1,0 +1,11 @@
+# TI TMP102 temperature sensor, I2C 0x48 (datasheet SBOS397).
+# Temperature (0x00): 12-bit two's complement in the top 12 bits, 0.0625 C per count.
+chip TMP102 digital temperature sensor
+unit 2
+endian be
+autoinc no
+key temp -40 125 25 C
+reg temperature 0x00 2 ro 0 from=temp mul=16 shift=4 mask=0xFFF0
+reg config      0x01 2 rw 0x60A0
+reg t_low       0x02 2 rw 0x4B00
+reg t_high      0x03 2 rw 0x5000

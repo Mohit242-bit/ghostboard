@@ -162,6 +162,9 @@ void gb_part_json(gb_part_t *p, gb_buf_t *out);
 /* Log entries with sequence number > after. Returns the newest sequence. */
 uint64_t gb_log_json(gb_board_t *b, uint64_t after, gb_buf_t *out);
 
+/* Directory searched for <def>.chip files by the declarative chip part. */
+void gb_set_chip_dir(const char *dir);
+
 /* ---- part registry ---- */
 const gb_part_ops_t *gb_find_ops(const char *type);
 int  gb_num_ops(void);

@@ -22,7 +22,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
  browser ── HTTP ──► ghostd ◄── MsgSend ── i2c-ghost  ◄── devctl ── your app
  (the bench)          │  ▲ ◄── MsgSend ── spi-ghost  ◄── devctl ── your app
                       │  └──── _IO_MSG on /dev/gpio/msg ◄────────── your app
-                      └─ part models: 21 chips and components
+                      └─ part models: 21 built in + any .chip file
 ```
 
 ## What is in it
@@ -30,9 +30,11 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **`ghostd`**: the board model, the GPIO resource manager (levels, pulls, edge events as pulses, PWM), and the bench web page.
 - **`i2c-ghost`**: an I2C controller driver built on the QNX DDK I2C framework (`libi2c-master`).
 - **`spi-ghost`**: an SPI controller driver built on the QNX DDK SPI framework (`libio-spi`).
-- **21 part models** at register level: LED, RGB LED, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
+- **22 part types** at register level (21 chips and components, plus the declarative `chip`): LED, RGB LED, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
 - **The bench**: a web page served from the QNX target. Parts light up, sliders set sensor values, a log explains each bus transfer in words.
 - **The Rover**: a virtual two-wheel robot in an arena, wired to the motor, sonar and IMU parts. `examples/rover` is a QNX control program that drives it using only QNX's client libraries.
+- **Chips from text files**: a register-mapped I2C chip is a ten-line `.chip` file, not C code. See [docs/adding-a-chip.md](docs/adding-a-chip.md).
+- **Hardware tests as scripts**: `tests/conformance/scenario.py scenarios/*.scn` runs a test like "press the button, expect the LED on within 2 s" against a program on QNX. See `scenarios/`.
 - **Fault knob**: unplug any part and watch your code handle the NACK.
 
 ## Quick start
@@ -73,6 +75,8 @@ tests/conformance/run.py        # official samples on the QNX target
 | Runs on QNX 8.0 | `docs/conformance.md`, generated on the target |
 
 ## Limits
+
+- **Licence note:** QNX's non-commercial licence restricts publishing performance evaluations of the SDK without approval. This repository publishes functional pass/fail results and no latency or throughput figures for QNX.
 
 - Timing is as good as QEMU allows. This project makes no real-time timing claims.
 - Not yet compared against a physical Raspberry Pi. Models follow datasheets; QNX's own samples are the test.

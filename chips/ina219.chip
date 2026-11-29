@@ -1,0 +1,17 @@
+# TI INA219 current/power monitor, I2C 0x40 (datasheet SBOS448), simplified:
+# the shunt and bus voltage registers are inputs; current and power need the
+# calibration register and are not modelled.
+# Shunt voltage (0x01): signed, 10 uV per count. Bus voltage (0x02): 4 mV per
+# count in bits 15:3.
+chip INA219 shunt and bus voltage monitor
+unit 2
+endian be
+autoinc no
+key shunt_mv -320 320 10 mV
+key bus_v 0 26 5 V
+reg config  0x00 2 rw 0x399F
+reg shunt   0x01 2 ro 0 from=shunt_mv mul=100 mask=0xFFFF
+reg bus     0x02 2 ro 0 from=bus_v mul=250 shift=3 mask=0xFFF8
+reg power   0x03 2 ro 0
+reg current 0x04 2 ro 0
+reg calib   0x05 2 rw 0x0000

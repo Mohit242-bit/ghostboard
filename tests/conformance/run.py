@@ -444,6 +444,19 @@ def t_rover():
     return "drove %.1f m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after" % r["odometer"]
 
 
+def t_chip_mcp9808():
+    """GhostBoard's own example: a driver written from the datasheet, against a declarative chip."""
+    s = Sample("mcp9808")
+    out_has(s, r"manufacturer id 0x0054 ok")
+    out_has(s, r"mcp9808: 25\.0000 C")
+    setv("temp", "temp", -12.5)
+    out_has(s, r"mcp9808: -12\.5000 C")
+    setv("temp", "temp", 100.0625)
+    out_has(s, r"mcp9808: 100\.0625 C")
+    s.stop()
+    return "chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly"
+
+
 TESTS = [
     # name, board, QNX sample directory, function
     ("led-blink", "led-blink", "led-blink", t_led_blink),
@@ -477,6 +490,7 @@ TESTS = [
 EXTRA = [
     ("fault-unplug", "light-sensor-bh1750", "(GhostBoard feature)", t_fault_unplug),
     ("rover", "rover", "(GhostBoard feature)", t_rover),
+    ("chip-mcp9808", "chip-mcp9808", "(GhostBoard feature)", t_chip_mcp9808),
 ]
 
 

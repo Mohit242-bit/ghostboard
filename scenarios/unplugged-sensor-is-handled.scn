@@ -1,0 +1,9 @@
+# Pull the temperature sensor's cable. The program must say so, not hang.
+board chip-mcp9808
+run mcp9808
+expect output ~ 25\.0000 C within 5
+set temp fault 1
+expect output ~ read failed within 5
+set temp fault 0
+set temp temp 31.5
+expect output ~ 31\.5000 C within 5

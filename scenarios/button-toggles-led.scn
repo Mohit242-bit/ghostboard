@@ -1,0 +1,10 @@
+# The firmware must toggle the LED on each button press.
+board led-button
+run led-button
+wait 0.6
+expect led1.on == false within 1
+set btn1 click 120
+expect led1.on == true within 2
+wait 0.5
+set btn1 click 120
+expect led1.on == false within 2

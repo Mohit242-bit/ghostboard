@@ -152,6 +152,12 @@ const R = {
     $(".meta", b).textContent = `sonar sees ${(s.range * 100).toFixed(0)} cm · driven ${s.odometer.toFixed(2)} m · ${s.collisions} bump${s.collisions === 1 ? "" : "s"}`;
   },
 };
+R.chip = (p, b) => {
+  if (!b.k) { b.k = p.s.keys.map(k => slider(p.name, k.name, k.name, k.min, k.max, (k.max - k.min) / 500, " " + k.unit)); b.append(...b.k);
+    b.append(b.t = el("table")); b.t.style.cssText = "font:11px ui-monospace,Menlo,monospace;width:100%;border-collapse:collapse"; $(".name", b.parentNode).textContent = p.s.title || p.label; }
+  p.s.keys.forEach((k, i) => b.k[i].update(k.value));
+  b.t.innerHTML = p.s.regs.map(r => `<tr><td>0x${r.addr.toString(16).padStart(2, "0")}</td><td>${r.name}</td><td>${r.access === 1 ? "ro" : r.access === 3 ? "wo" : "rw"}</td><td style="text-align:right">0x${r.hex}</td></tr>`).join("");
+};
 R.bno055 = R.icm20948 = R.imu;
 const cards = {};
 function draw(st) {

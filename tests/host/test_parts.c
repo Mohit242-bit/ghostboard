@@ -401,13 +401,59 @@ static void test_rover_closed_loop(void)
     gb_board_free(b);
 }
 
+static void test_declarative_chips(void)
+{
+    g_test = "chip";
+    gb_set_chip_dir("chips");
+    gb_board_t *b = board("chip name=t addr=0x18 def=mcp9808\n"
+                          "chip name=p addr=0x68 def=mpu6050\n"
+                          "chip name=w addr=0x40 def=ina219\n");
+    uint8_t rx[16], reg;
+    /* MCP9808 datasheet 5.1.3.1: +25 C reads 0x0190 (400 counts of 0.0625 C). */
+    reg = 0x05; gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);
+    CHECK(rx[0] == 0x01 && rx[1] == 0x90);
+    gb_part_set(b, "t", "temp", -0.0625);           /* two's complement, 13 bits */
+    gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);
+    CHECK(rx[0] == 0x1F && rx[1] == 0xFF);
+    gb_part_set(b, "t", "temp", 125);
+    gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);
+    CHECK(rx[0] == 0x07 && rx[1] == 0xD0);
+    reg = 0x06; gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);     /* manufacturer id */
+    CHECK(rx[0] == 0x00 && rx[1] == 0x54);
+    uint8_t wr[3] = { 0x06, 0xAA, 0xBB };           /* read-only: write is ignored */
+    gb_app_i2c(b, 1, 0x18, wr, 3, NULL, 0);
+    gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);
+    CHECK(rx[1] == 0x54);
+    wr[0] = 0x01;                                   /* config is writable */
+    gb_app_i2c(b, 1, 0x18, wr, 3, NULL, 0);
+    reg = 0x01; gb_app_i2c(b, 1, 0x18, &reg, 1, rx, 2);
+    CHECK(rx[0] == 0xAA && rx[1] == 0xBB);
+    /* MPU-6050: WHO_AM_I, then a burst read across accel X, Y, Z. */
+    reg = 0x75; gb_app_i2c(b, 1, 0x68, &reg, 1, rx, 1);
+    CHECK(rx[0] == 0x68);
+    gb_part_set(b, "p", "ax", 0.5);
+    reg = 0x3B; gb_app_i2c(b, 1, 0x68, &reg, 1, rx, 6);
+    CHECK((int16_t)(rx[0] << 8 | rx[1]) == 8192 && (int16_t)(rx[4] << 8 | rx[5]) == 16384);
+    /* INA219 bus voltage 5 V = 1250 counts of 4 mV in bits 15:3. */
+    reg = 0x02; gb_app_i2c(b, 1, 0x40, &reg, 1, rx, 2);
+    CHECK((rx[0] << 8 | rx[1]) == (1250 << 3));
+    CHECK(gb_part_set(b, "t", "nokey", 1) == -1);
+    gb_board_free(b);
+    /* A broken chip file is rejected with a message, not a crash. */
+    char err[160];
+    gb_board_t *e = gb_board_new();
+    CHECK(gb_board_load_text(e, "chip name=x addr=0x10 def=does_not_exist\n", err, sizeof err) == -1);
+    CHECK(gb_board_load_text(e, "chip name=y addr=0x10 def=../etc/passwd\n", err, sizeof err) == -1);
+    gb_board_free(e);
+}
+
 int main(void)
 {
     static void (*const tests[])(void) = {
         test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
-        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
     printf("%d checks, %d failed\n", g_checks, g_failed);

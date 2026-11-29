@@ -1,0 +1,23 @@
+# InvenSense MPU-6050 accelerometer and gyroscope, I2C 0x68 (register map RM-MPU-6000A).
+# Byte-addressed; multi-byte values are big endian across consecutive addresses
+# and the register pointer advances on a burst read. Default full scale:
+# +/-2 g (16384 LSB per g) and +/-250 dps (131 LSB per dps).
+chip MPU-6050 6-axis motion sensor
+unit 1
+endian be
+autoinc yes
+key ax -2 2 0 g
+key ay -2 2 0 g
+key az -2 2 1 g
+key gx -250 250 0 dps
+key gy -250 250 0 dps
+key gz -250 250 0 dps
+reg pwr_mgmt_1 0x6B 1 rw 0x40
+reg accel_x 0x3B 2 ro 0 from=ax mul=16384 mask=0xFFFF
+reg accel_y 0x3D 2 ro 0 from=ay mul=16384 mask=0xFFFF
+reg accel_z 0x3F 2 ro 0 from=az mul=16384 mask=0xFFFF
+reg temp    0x41 2 ro 0x0000
+reg gyro_x  0x43 2 ro 0 from=gx mul=131 mask=0xFFFF
+reg gyro_y  0x45 2 ro 0 from=gy mul=131 mask=0xFFFF
+reg gyro_z  0x47 2 ro 0 from=gz mul=131 mask=0xFFFF
+reg who_am_i 0x75 1 ro 0x68

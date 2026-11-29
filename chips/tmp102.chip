@@ -1,5 +1,7 @@
 # TI TMP102 temperature sensor, I2C 0x48 (datasheet SBOS397).
 # Temperature (0x00): 12-bit two's complement in the top 12 bits, 0.0625 C per count.
+# Verified: register addresses and the 0.0625 C scale match Zephyr's TMP112 driver
+# header (TMP112 has the same register map). Reset values are from the datasheet.
 chip TMP102 digital temperature sensor
 unit 2
 endian be

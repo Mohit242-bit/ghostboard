@@ -47,4 +47,4 @@ Devices driven by command streams rather than a register pointer (SHT3x, the HD4
 | `ina219.chip` | INA219 voltage monitor (simplified) | 0x40 | SBOS448 |
 | `mpu6050.chip` | MPU-6050 motion sensor | 0x68 | RM-MPU-6000A |
 
-Only MCP9808 and MPU-6050 values are covered by unit tests. The TMP102 and INA219 files were written from the datasheets from memory and are untested against them.
+Unit tests cover MCP9808 (datasheet example), MPU-6050 and INA219 bus voltage. TMP102, INA219 and MPU-6050 register addresses and scale factors were cross-checked against Zephyr's driver headers (Apache-2.0; facts only, no code copied). TMP102 and INA219 reset values come from the datasheets and are not covered by tests.

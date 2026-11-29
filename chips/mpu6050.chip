@@ -12,6 +12,11 @@ key az -2 2 1 g
 key gx -250 250 0 dps
 key gy -250 250 0 dps
 key gz -250 250 0 dps
+# Verified: WHO_AM_I (0x75 = 0x68), PWR_MGMT_1 (0x6B) and the data start (0x3B)
+# match Zephyr's mpu6050 driver header. The two full-scale registers are
+# writable, but this file always reports the default scale.
+reg gyro_config  0x1B 1 rw 0x00
+reg accel_config 0x1C 1 rw 0x00
 reg pwr_mgmt_1 0x6B 1 rw 0x40
 reg accel_x 0x3B 2 ro 0 from=ax mul=16384 mask=0xFFFF
 reg accel_y 0x3D 2 ro 0 from=ay mul=16384 mask=0xFFFF

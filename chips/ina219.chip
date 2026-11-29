@@ -1,4 +1,6 @@
-# TI INA219 current/power monitor, I2C 0x40 (datasheet SBOS448), simplified:
+# TI INA219 current/power monitor, I2C 0x40 (datasheet SBOS448), simplified.
+# Verified: register addresses, 10 uV shunt step and 4 mV bus step (bits 15:3)
+# match Zephyr's ina219 driver header. Reset value 0x399F is from the datasheet.
 # the shunt and bus voltage registers are inputs; current and power need the
 # calibration register and are not modelled.
 # Shunt voltage (0x01): signed, 10 uV per count. Bus voltage (0x02): 4 mV per

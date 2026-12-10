@@ -38,8 +38,9 @@ In this codelab you run those same sample programs, unmodified, on QNX 8.0 in QE
 - QEMU (`qemu-system-x86_64`), Python 3, git, curl and an SSH client
 - About 6 GB of free disk space
 
-Negative
-: QNX SDP 8.0 does not run on macOS or on ARM hosts. See the QNX documentation for supported hosts.
+<aside class="negative">
+QNX SDP 8.0 does not run on macOS or on ARM hosts. See the QNX documentation for supported hosts.
+</aside>
 
 ## Get the code
 Duration: 3:00
@@ -83,8 +84,9 @@ tools/ghost deploy
 
 The first run builds a QNX 8.0 image with `mkqnximage` and boots it in QEMU, which takes a few minutes. SSH and the web page are forwarded to `127.0.0.1` only.
 
-Negative
-: If `tools/ghost up` says it cannot reach the target, look at `.dev/serial.log`. It holds the QNX boot messages.
+<aside class="negative">
+If <code>tools/ghost up</code> says it cannot reach the target, look at <code>.dev/serial.log</code>. It holds the QNX boot messages.
+</aside>
 
 ## Blink an LED
 Duration: 4:00
@@ -170,8 +172,9 @@ tools/ghost crash i2c-ghost
 
 The program's next read fails, and it prints `mcp9808: read failed`, along with `Bad file descriptor` messages from the I2C library: its connection was to the process that just died. SLM starts a new `i2c-ghost` within about a second. The program closes the bus, opens it again on its next read, and goes back to printing `25.0000 C`. Nothing else on the system noticed.
 
-Positive
-: `mcp9808` is a small example in the GhostBoard repository (`examples/chip-demo`). It calls `smbus_cleanup()` after a failed read, so the next read opens the bus again. It is built against a copy of QNX's I2C client library with a fix that lets it reopen the bus after a driver restart.
+<aside class="positive">
+<code>mcp9808</code> is a small example in the GhostBoard repository (<code>examples/chip-demo</code>). It calls <code>smbus_cleanup()</code> after a failed read, so the next read opens the bus again. It is built against a copy of QNX's I2C client library with a fix that lets it reopen the bus after a driver restart.
+</aside>
 
 ## Write a hardware test
 Duration: 5:00

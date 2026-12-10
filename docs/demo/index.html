@@ -136,7 +136,9 @@ function explain(t) {
   if (t.includes("injected fault")) for (const k in FAULT_WHY) if (t.includes(k)) return what ? `${what}. ${FAULT_WHY[k]}` : FAULT_WHY[k];
   return what;
 }
-const TYPES = {};
+// Part types by name, and each PCA9685's auto-increment bit as its MODE1 writes in
+// the bus log set it. The log starts when the board starts, at the power-up value: off.
+const TYPES = {}, PCA_AI = {};
 function pcaReg(r) {
   if (r === 0) return "MODE1"; if (r === 1) return "MODE2"; if (r === 0xFE) return "PRE_SCALE";
   const k = ["ON_L", "ON_H", "OFF_L", "OFF_H"];
@@ -145,10 +147,14 @@ function pcaReg(r) {
   return "register 0x" + r.toString(16);
 }
 // PCA9685 writes, in the datasheet's words.
-function pcaDecode(dir, b) {
+function pcaDecode(dir, b, part) {
   if (dir !== "write" || !b.length) return "";
   const r = b[0], d = b.slice(1), name = pcaReg(r);
   if (!d.length) return "point at " + name;
+  if (r === 0) PCA_AI[part] = !!(d[0] & 0x20);
+  // Auto-increment is off at power-up; without it every byte goes to the same register.
+  if (d.length > 1 && r !== 0 && !PCA_AI[part])
+    return `auto-increment is off, so all ${d.length} bytes went to ${name}: it ends up 0x${d[d.length - 1].toString(16).padStart(2, "0")}`;
   if (r === 0) return `MODE1 = 0x${d[0].toString(16).padStart(2, "0")}: ${d[0] & 0x10 ? "asleep (oscillator off)" : "awake"}, auto-increment ${d[0] & 0x20 ? "on" : "OFF"}${d[0] & 0x80 ? ", restart" : ""}`;
   if (r === 0xFE) return `PRE_SCALE = ${d[0]}: ${(25e6 / (4096 * (Math.max(3, d[0]) + 1))).toFixed(1)} Hz`;
   const cnt = (l, h) => h & 0x10 ? null : (h & 0x0F) << 8 | l;
@@ -161,11 +167,11 @@ function pcaDecode(dir, b) {
   return `${name} = 0x${d[0].toString(16).padStart(2, "0")}${d.length > 1 ? ` and ${d.length - 1} more byte${d.length > 2 ? "s" : ""}` : ""}`;
 }
 function decode(t) {
-  if (/general call: write \[06\]/.test(t)) return "SWRST: every PCA9685 on this bus resets to its power-up state";
+  if (/general call: write \[06\]/.test(t)) { for (const k in TYPES) if (TYPES[k] === "pca9685" || TYPES[k] === "motorhat") PCA_AI[k] = false; return "SWRST: every PCA9685 on this bus resets to its power-up state"; }
   const m = t.match(/(i2c\d) 0x([0-9A-F]{2}) (\S+): (write|read)\s+\[([^\]]*)\]/);
   if (!m) return "";
   const a = m[2], dir = m[4], b = m[5].split(" ").map(x => parseInt(x, 16));
-  if (TYPES[m[3]] === "pca9685" || TYPES[m[3]] === "motorhat") return pcaDecode(dir, b);
+  if (TYPES[m[3]] === "pca9685" || TYPES[m[3]] === "motorhat") return pcaDecode(dir, b, m[3]);
   if (a === "23" && dir === "write") return ({0x10: "start continuous high-resolution measuring", 0x01: "power on", 0x00: "power down"})[b[0]] || "";
   if (a === "23" && dir === "read") return `raw ${b[0] << 8 | b[1]} ÷ 1.2 = ${Math.round((b[0] << 8 | b[1]) / 1.2)} lux`;
   if (a === "44" && dir === "write") return ({0x2C06: "measure once, high repeatability", 0x3093: "stop periodic mode", 0x30A2: "soft reset"})[b[0] << 8 | b[1]] || "";
@@ -390,6 +396,7 @@ function replayMode(first) {
   const bad = /fail|error|mismatch|discarded|Bad file|Killed/i;
   function reset() {
     fi = li = oi = ci = 0; term.textContent = ""; log.textContent = ""; $("#rcap").textContent = "";
+    for (const k in PCA_AI) delete PCA_AI[k];
     for (const k in cards) { cards[k].remove(); delete cards[k]; }
     $("#pins").textContent = ""; draw.seq = undefined;
     t0 = performance.now(); paused = false; $("#rplay").textContent = "Pause";

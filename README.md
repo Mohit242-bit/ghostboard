@@ -28,17 +28,19 @@ GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the 
 
 ### What it found in QNX's samples
 
-| | Sample | Defect | Fix |
-|---|---|---|---|
-| A | I2C/SPI client libraries | a mutex stays locked after `open()` fails while a driver restarts, so other threads freeze | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) |
-| B | I2C/SPI client libraries | a dead descriptor is never released after a driver restart | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) |
-| C | `temp-humidity-sht3x` | never checks the sensor's CRC, so a corrupted reading prints as valid | [0002](docs/upstream/0002-sht3x-check-crc.patch) |
-| D | `light-sensor-bh1750`, `pcf8591-10kpot` | exit on their first failed read | described |
-| E | `mcp3008-joystick` | a missing chip reads as a valid stick position | [0003](docs/upstream/0003-mcp3008-check-null-bit.patch) |
-| F | `ultrasonic` | blocks for an echo with no timeout, so one lost echo hangs it | described |
-| G | `eletromagnet-relay` | a tap under 100 ms leaves the 12 V magnet energized | [0004](docs/upstream/0004-relay-follow-button.patch) |
+| | Sample | Defect | Fix | Sent to QNX |
+|---|---|---|---|---|
+| A | I2C/SPI client libraries | a mutex stays locked after `open()` fails while a driver restarts, so other threads freeze | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) | [PR #3](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/3) |
+| B | I2C/SPI client libraries | a dead descriptor is never released after a driver restart | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) | [PR #3](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/3) |
+| C | `temp-humidity-sht3x` | never checks the sensor's CRC, so a corrupted reading prints as valid | [0002](docs/upstream/0002-sht3x-check-crc.patch) | [PR #4](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/4) |
+| D | `light-sensor-bh1750`, `pcf8591-10kpot` | exit on their first failed read | described | [issue #7](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/7) |
+| E | `mcp3008-joystick` | a missing chip reads as a valid stick position | [0003](docs/upstream/0003-mcp3008-check-null-bit.patch) | [PR #5](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/5) |
+| F | `ultrasonic` | blocks for an echo with no timeout, so one lost echo hangs it | described | [issue #8](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/8) |
+| G | `eletromagnet-relay` | a tap under 100 ms leaves the 12 V magnet energized | [0004](docs/upstream/0004-relay-follow-button.patch) | [PR #6](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/6) |
 
-These are findings in sample code, not in the QNX OS.
+These are findings in sample code, not in the QNX OS. Each fix was verified on QNX 8.0 in QEMU with GhostBoard; none has been tested on a physical Raspberry Pi yet.
+
+The codelab is submitted to QNX as [qnx/codelabs#121](https://github.com/qnx/codelabs/pull/121).
 
 ## Why it works
 

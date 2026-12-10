@@ -5,3 +5,4 @@ third_party/
 *.kev
 __pycache__/
 *.pyc
+guide/

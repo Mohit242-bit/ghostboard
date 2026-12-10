@@ -519,6 +519,158 @@ def t_crash_recovery():
     return "killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C)"
 
 
+
+# ---- QNX samples in development (pull request #1, adafruit-motorkit branch) ----
+
+def servo(ch):
+    for x in part("servos")["servos"]:
+        if x["ch"] == ch:
+            return x
+    raise Failure("no servo on channel %d" % ch)
+
+
+def t_pca9685():
+    """QNX's PCA9685 servo controller (pull request #1), run as its README runs it."""
+    s = Sample("pca9685-servo-controller", "-f 50 0 0 305")
+    wait_for("servo 0 to get a pulse train", lambda: servo(0)["signal"], 6)
+    p, a0 = part("servos"), servo(0)["angle"]
+    s.stop()
+    expect(abs(p["freq"] - 50.0) < 0.1, "PWM at %.2f Hz, expected 50" % p["freq"])
+    expect(abs(a0 - 89.0) < 1.0, "servo 0 at %.1f degrees, expected 89 (1.49 ms)" % a0)
+    s = Sample("pca9685-servo-controller", "-f 50 1 0 410")
+    wait_for("servo 1 to get a pulse train", lambda: servo(1)["signal"], 6)
+    a1 = servo(1)["angle"]
+    s.stop()
+    expect(abs(a1 - 135.0) < 1.0, "servo 1 at %.1f degrees, expected 135 (2.00 ms)" % a1)
+    return "50 Hz PWM; servo 0 turns to 89 degrees (305 counts, 1.49 ms), servo 1 to 135 degrees (410 counts, 2.00 ms)"
+
+
+def t_dc_motor():
+    """QNX's Adafruit DC motor sample: motor 3 forwards, then backwards."""
+    s = Sample("adafruit-dc-motor-test")
+    seen = collect(lambda: round(part("hat")["dc"][0]["speed"]), 4.5, 0.05)
+    s.stop()
+    fwd = [v for v in seen if v > 0]
+    back = [-v for v in seen if v < 0]
+    expect(fwd and min(fwd) >= 24 and max(fwd) <= 40, "forward speeds %s, expected 25 to 39 %%" % fwd)
+    expect(back, "the motor never turned backwards")
+    # The sample asks for -75 % rising to -60 %; the library delivers the mirror
+    # image, 25 % to 40 % (finding M). Record what happened.
+    return ("motor 3 runs forwards at %d to %d %% and backwards at %d to %d %% (the sample asks for 75 to 60 %% "
+            "backwards: finding M)" % (min(fwd), max(fwd), min(back), max(back)))
+
+
+def t_stepper():
+    """QNX's Adafruit stepper sample: 200 full steps forwards, then 200 back."""
+    s = Sample("adafruit-stepper-test")
+    wait_for("the sample to finish", lambda: s.proc.poll() is not None, 30, 0.2)
+    st = part("hat")["steppers"][0]
+    s.stop()
+    expect(st["slips"] == 0, "the field flipped half a turn %d times" % st["slips"])
+    expect(abs(st["steps"]) < 0.01, "rotor ended %.2f steps from the start" % st["steps"])
+    expect(st["reversals"] == 1, "the rotor changed direction %d times, expected once" % st["reversals"])
+    expect(st["fwd"] >= 200 and st["back"] >= 200, "moves: %d forward, %d back" % (st["fwd"], st["back"]))
+    return "stepper port 1 turns 200 full steps (one revolution) forwards and back to the start, no stall"
+
+
+def t_pca9685_findings():
+    """Findings H to L in the PCA9685 sample, and the same runs with docs/upstream/in-development/0005."""
+    notes = []
+    # H: no -f on a fresh chip. Auto-increment is still off, all four bytes land in LED0_ON_L.
+    s = Sample("pca9685-servo-controller", "0 0 305")
+    out_has(s, "Setting pin=0")
+    time.sleep(0.3)
+    p = part("servos")
+    s.stop()
+    expect(not p["autoinc"] and p["duty"][0] == 0, "expected auto-increment off and channel 0 still off")
+    expect(any("all 4 data bytes went to LED0_ON_L" in l for l in buslog()), "no auto-increment note in the bus log")
+    notes.append("H: without -f, auto-increment is off and channel 0 stays off")
+    # I: -a 0x40 is read with atoi(): address 0, the general call address.
+    s = Sample("pca9685-servo-controller", "-a 0x40 -f 50 0 0 305")
+    out_has(s, "Failed to init")
+    s.stop()
+    expect(any("0x00 general call" in l for l in buslog()), "expected the writes to go to address 0x00")
+    notes.append("I: -a 0x40 writes to address 0x00")
+    # J: -f 20 wraps PRE_SCALE.
+    s = Sample("pca9685-servo-controller", "-f 20 0 0 305")
+    out_has(s, "Setting pin=0")
+    f = part("servos")["freq"]
+    s.stop()
+    expect(abs(f - 124.6) < 0.5, "PWM at %.1f Hz after -f 20, expected the wrapped 124.6" % f)
+    notes.append("J: -f 20 runs at %.1f Hz" % f)
+    # K, L: soft reset writes LED0_ON_L; destroy() leaves ON = OFF on every channel.
+    ghost("start", "pca9685-servo-controller")
+    s = Sample("pca9685-servo-controller", "-f 50 0 0 305")
+    wait_for("the sample to finish", lambda: s.proc.poll() is not None, 8, 0.2)
+    s.stop()
+    log = buslog()
+    expect(not any("general call" in l for l in log), "the sample sent a general call")
+    expect(any("i2c1 0x40 servos: write [06 00]" in l for l in log), "no write of 0 to register 0x06")
+    expect(any("16 channels now have equal ON and OFF counts" in l for l in log), "no equal-counts note")
+    notes.append("K: the soft reset is a write of 0 to LED0_ON_L; L: all 16 channels end with ON = OFF")
+    # The same runs with patch 0005.
+    ghost("start", "pca9685-servo-controller")
+    s = Sample("pca9685-servo-controller-fixed", "0 0 305")
+    out_has(s, "Setting pin=0")
+    time.sleep(0.3)
+    p = part("servos")
+    s.stop()
+    expect(p["autoinc"] and abs(p["duty"][0] - 305 / 4096) < 1e-4, "fixed build: channel 0 not at 305 counts")
+    s = Sample("pca9685-servo-controller-fixed", "-a 0x40 -f 50 1 0 410")
+    wait_for("servo 1 to get a pulse train", lambda: servo(1)["signal"], 6)
+    a1 = servo(1)["angle"]
+    s.stop()
+    expect(abs(a1 - 135.0) < 1.0, "fixed build with -a 0x40: servo 1 at %.1f" % a1)
+    log = buslog()
+    expect(any("software reset (SWRST)" in l for l in log), "fixed build: no software reset")
+    expect(not any("equal ON and OFF" in l for l in log), "fixed build: equal counts programmed")
+    s = Sample("pca9685-servo-controller-fixed", "-f 20 0 0 305")
+    out_has(s, "Failed to set frequency")
+    s.stop()
+    return "; ".join(notes) + ". With patch 0005 all five are gone"
+
+
+def t_motor_kit_findings():
+    """Findings M and N in the motor_kit library, and the same runs with docs/upstream/in-development/0006."""
+    def speeds(prog, throttles):
+        ghost("start", "adafruit-dc-motor")
+        s = Sample(prog, "3 " + " ".join(map(str, throttles)))
+        got = []
+        for t in throttles:
+            out_has(s, "throttle %d: set" % t)
+            time.sleep(0.5)
+            got.append(round(part("hat")["dc"][0]["speed"]))
+        s.stop()
+        return got
+
+    asked = [100, -100, -75, -10]
+    got = speeds("motor-throttle", asked)
+    expect(got == [100, 0, -25, -90], "QNX library: throttles %s gave speeds %s" % (asked, got))
+    fixed = speeds("motor-throttle-fixed", asked)
+    expect(fixed == asked, "patched library: throttles %s gave speeds %s" % (asked, fixed))
+
+    def steps(prog, style, n):
+        ghost("start", "adafruit-stepper")
+        s = Sample(prog, "%s %d" % (style, n))
+        out_has(s, "stepped")
+        time.sleep(0.3)
+        st = part("hat")["steppers"][0]
+        s.stop()
+        return st
+
+    bad = steps("stepper-steps", "interleave", -8)
+    expect(bad["fwd"] > 0, "QNX library: no forward move while stepping backwards")
+    dbl = steps("stepper-steps", "double", -4)
+    good = steps("stepper-steps-fixed", "interleave", -8)
+    expect(good["fwd"] == 0 and good["slips"] == 0 and abs(good["steps"] + 4) < 0.01,
+           "patched library: interleave -8 moved %s" % good)
+    gdbl = steps("stepper-steps-fixed", "double", -4)
+    expect(abs(gdbl["steps"] + 3.5) < 0.01 and gdbl["fwd"] == 0, "patched library: double -4 moved %s" % gdbl)
+    return ("M: throttle 100, -100, -75, -10 drives at %s %% (patched: %s); N: 8 half steps back lurch forward %d times "
+            "and stall %d time(s), 4 double steps back end at %.1f steps instead of -3.5 (patched: clean, %.1f)"
+            % (got, fixed, bad["fwd"], bad["slips"], dbl["steps"], gdbl["steps"]))
+
+
 TESTS = [
     # name, board, QNX sample directory, function
     ("led-blink", "led-blink", "led-blink", t_led_blink),
@@ -556,7 +708,16 @@ EXTRA = [
     ("chip-mcp9808", "chip-mcp9808", "(GhostBoard feature)", t_chip_mcp9808),
     ("crash-recovery", "chip-mcp9808", "(GhostBoard feature)", t_crash_recovery),
     ("relay-fixed", "eletromagnet-relay", "(GhostBoard feature)", t_relay_fixed),
+    ("pca9685-findings", "pca9685-servo-controller", "(GhostBoard feature)", t_pca9685_findings),
+    ("motor-kit-findings", "adafruit-dc-motor", "(GhostBoard feature)", t_motor_kit_findings),
 ]
+# Samples QNX has in development: pull request #1 and the adafruit-motorkit branch.
+PREVIEW = [
+    ("pca9685-servo-controller", "pca9685-servo-controller", "pca9685-servo-controller (PR #1)", t_pca9685),
+    ("adafruit-dc-motor-test", "adafruit-dc-motor", "adafruit-dc-stepper-hat (branch)", t_dc_motor),
+    ("adafruit-stepper-test", "adafruit-stepper", "adafruit-dc-stepper-hat (branch)", t_stepper),
+]
+PREVIEW_DIRS = set(t[2] for t in PREVIEW)
 
 
 def main():
@@ -566,7 +727,7 @@ def main():
         i = args.index("--markdown")
         markdown = args[i + 1]
         del args[i:i + 2]
-    tests = [t for t in TESTS + EXTRA if not args or any(a in t[0] for a in args)]
+    tests = [t for t in TESTS + PREVIEW + EXTRA if not args or any(a in t[0] for a in args)]
     results = []
     for name, board, sample_dir, fn in tests:
         sys.stdout.write("%-24s " % name)
@@ -592,12 +753,16 @@ def main():
     except Exception:
         pass
 
-    official = [r for r in results if r[1] != "(GhostBoard feature)"]
+    official = [r for r in results if r[1] != "(GhostBoard feature)" and r[1] not in PREVIEW_DIRS]
+    preview = [r for r in results if r[1] in PREVIEW_DIRS]
     passed = sum(1 for r in official if r[2])
     dirs = sorted(set(r[1] for r in official))
     dirs_ok = [d for d in dirs if all(r[2] for r in official if r[1] == d)]
     print("\n%d of %d official sample programs pass (%d of %d sample projects)."
           % (passed, len(official), len(dirs_ok), len(dirs)))
+    if preview:
+        print("%d of %d samples QNX has in development run (pull request #1, adafruit-motorkit branch)."
+              % (sum(1 for r in preview if r[2]), len(preview)))
 
     if markdown:
         with open(markdown, "w") as f:
@@ -607,6 +772,10 @@ def main():
                     "built unmodified.\n\n")
             f.write("**%d of %d official sample programs pass** (%d of %d sample projects).\n\n"
                     % (passed, len(official), len(dirs_ok), len(dirs)))
+            if preview:
+                f.write("**%d of %d samples QNX has in development run**: the PCA9685 servo controller of pull request #1 "
+                        "(`bec0353`) and the Adafruit DC & Stepper Motor HAT samples of the `adafruit-motorkit` branch "
+                        "(`3d53756`), built unmodified.\n\n" % (sum(1 for r in preview if r[2]), len(preview)))
             f.write("| Program | QNX sample project | Result | What was checked |\n|---|---|---|---|\n")
             for name, sample_dir, ok, note in results:
                 f.write("| `%s` | %s | %s | %s |\n" % (name, sample_dir, "pass" if ok else "**FAIL**",

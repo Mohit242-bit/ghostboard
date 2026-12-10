@@ -6,10 +6,12 @@ Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Com
 
 **28 of 28 official sample programs pass** (23 of 23 sample projects).
 
+**3 of 3 samples QNX has in development run**: the PCA9685 servo controller of pull request #1 (`bec0353`) and the Adafruit DC & Stepper Motor HAT samples of the `adafruit-motorkit` branch (`3d53756`), built unmodified.
+
 | Program | QNX sample project | Result | What was checked |
 |---|---|---|---|
 | `led-blink` | led-blink | pass | LED on GPIO16 toggles every 0.5 s |
-| `led-button` | led-button | pass | button edge events arrive as pulses; each press toggles the LED |
+| `led-button` | led-button | pass | button edges arrive as pulses; the LED is on while the button is held and off when it is released |
 | `eletromagnet-relay` | eletromagnet-relay | pass | button edges toggle the relay; a 0.4 s press energizes then releases it, a 40 ms tap leaves it latched on (finding G) |
 | `led-rgb` | led-rgb-4-wire | pass | RGB LED cycles red, green, blue, yellow, white |
 | `pir-sensor` | pir-sensor | pass | PIR input read by polling; LED follows motion |
@@ -33,11 +35,16 @@ Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Com
 | `mcp3008-joystick` | mcp-3008-joystick | pass | 10-bit ADC returns 512/512 centred, then 1000/20 |
 | `joystick-matrix-game` | joystick-matrix-game | pass | two SPI devices on one bus: the stick moves the picture on the matrix |
 | `ws281x-rainbow` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (9 colours seen on the first 32 LEDs) |
-| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (208 colours seen on the first 32 LEDs) |
-| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (208 colours seen on the first 32 LEDs) |
-| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (255 colours seen on the first 32 LEDs) |
+| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (215 colours seen on the first 32 LEDs) |
+| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (33 colours seen on the first 32 LEDs) |
+| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (253 colours seen on the first 32 LEDs) |
+| `pca9685-servo-controller` | pca9685-servo-controller (PR #1) | pass | 50 Hz PWM; servo 0 turns to 89 degrees (305 counts, 1.49 ms), servo 1 to 135 degrees (410 counts, 2.00 ms) |
+| `adafruit-dc-motor-test` | adafruit-dc-stepper-hat (branch) | pass | motor 3 runs forwards at 25 to 39 % and backwards at 25 to 40 % (the sample asks for 75 to 60 % backwards: finding M) |
+| `adafruit-stepper-test` | adafruit-dc-stepper-hat (branch) | pass | stepper port 1 turns 200 full steps (one revolution) forwards and back to the start, no stall |
 | `fault-unplug` | (GhostBoard feature) | pass | unplugging the sensor makes the bus NACK and the sample report the failure |
-| `rover` | (GhostBoard feature) | pass | drove 1.7 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `rover` | (GhostBoard feature) | pass | drove 1.6 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
 | `chip-mcp9808` | (GhostBoard feature) | pass | chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly |
 | `crash-recovery` | (GhostBoard feature) | pass | killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C) |
 | `relay-fixed` | (GhostBoard feature) | pass | with patch 0004 the magnet is on only while the button is held: off after 400, 40 and 15 ms presses |
+| `pca9685-findings` | (GhostBoard feature) | pass | H: without -f, auto-increment is off and channel 0 stays off; I: -a 0x40 writes to address 0x00; J: -f 20 runs at 124.6 Hz; K: the soft reset is a write of 0 to LED0_ON_L; L: all 16 channels end with ON = OFF. With patch 0005 all five are gone |
+| `motor-kit-findings` | (GhostBoard feature) | pass | M: throttle 100, -100, -75, -10 drives at [100, 0, -25, -90] % (patched: [100, -100, -75, -10]); N: 8 half steps back lurch forward 4 times and stall 1 time(s), 4 double steps back end at -2.5 steps instead of -3.5 (patched: clean, -3.5) |

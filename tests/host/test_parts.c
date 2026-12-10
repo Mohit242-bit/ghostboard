@@ -563,6 +563,186 @@ static void test_faults(void)
     gb_board_free(e);
 }
 
+
+/* ---------------------------------------------- PCA9685 and the motor HAT */
+
+static int pca_wr(gb_board_t *b, int addr, const uint8_t *d, size_t n) { return gb_app_i2c(b, 1, addr, d, n, NULL, 0); }
+static uint8_t pca_rd(gb_board_t *b, int addr, uint8_t reg)
+{
+    uint8_t v = 0xEE;
+    gb_app_i2c(b, 1, addr, &reg, 1, &v, 1);
+    return v;
+}
+static void pca_reg(gb_board_t *b, int addr, uint8_t reg, uint8_t v) { uint8_t d[2] = {reg, v}; pca_wr(b, addr, d, 2); }
+static void pca_chan(gb_board_t *b, int addr, int c, int on, int off)
+{
+    uint8_t d[5] = {(uint8_t)(6 + 4 * c), (uint8_t)(on & 0xFF), (uint8_t)(on >> 8), (uint8_t)(off & 0xFF), (uint8_t)(off >> 8)};
+    pca_wr(b, addr, d, 5);
+}
+/* The number after "key": in a part's JSON (the first one). */
+static double json_num(const char *j, const char *key)
+{
+    char k[40];
+    snprintf(k, sizeof k, "\"%s\":", key);
+    const char *at = strstr(j, k);
+    if (!at) return NAN;
+    at += strlen(k);
+    return strtod(*at == '[' ? at + 1 : at, NULL);
+}
+/* Wake the chip at a given PRE_SCALE with auto-increment on, as most drivers do. */
+static void pca_start(gb_board_t *b, int addr, uint8_t prescale)
+{
+    pca_reg(b, addr, 0x00, 0x11);       /* sleep, so PRE_SCALE takes the write */
+    pca_reg(b, addr, 0xFE, prescale);
+    pca_reg(b, addr, 0x00, 0x21);       /* awake, auto-increment, ALLCALL */
+}
+
+static void test_pca9685_registers(void)
+{
+    g_test = "pca9685";
+    gb_board_t *b = board("pca9685 name=pwm addr=0x40 servo=0\n");
+    /* Power-up values (datasheet Table 5, 6, 7 and 8). */
+    CHECK(pca_rd(b, 0x40, 0x00) == 0x11);
+    CHECK(pca_rd(b, 0x40, 0x01) == 0x04);
+    CHECK(pca_rd(b, 0x40, 0xFE) == 0x1E);
+    CHECK(pca_rd(b, 0x40, 0x09) == 0x10);            /* LED0_OFF_H: full OFF */
+    CHECK_NEAR(json_num(json_of(b, "pwm"), "freq"), 25e6 / (4096.0 * 31), 0.1);
+
+    /* Awake without auto-increment: all four data bytes land in LED0_ON_L. */
+    pca_reg(b, 0x40, 0x00, 0x01);
+    pca_chan(b, 0x40, 0, 0x0123, 0x0345);
+    CHECK(pca_rd(b, 0x40, 0x06) == 0x03);            /* the last byte written */
+    CHECK(pca_rd(b, 0x40, 0x07) == 0x00 && pca_rd(b, 0x40, 0x08) == 0x00 && pca_rd(b, 0x40, 0x09) == 0x10);
+    CHECK(json_num(json_of(b, "pwm"), "duty") == 0);
+
+    /* PRE_SCALE is blocked while awake, accepted asleep, never below 3. */
+    pca_reg(b, 0x40, 0xFE, 121);
+    CHECK(pca_rd(b, 0x40, 0xFE) == 0x1E);
+    pca_reg(b, 0x40, 0x00, 0x11);
+    pca_reg(b, 0x40, 0xFE, 121);
+    CHECK(pca_rd(b, 0x40, 0xFE) == 121);
+    pca_reg(b, 0x40, 0xFE, 1);
+    CHECK(pca_rd(b, 0x40, 0xFE) == 3);
+
+    /* With auto-increment: ON = 500, OFF = 800 at 50 Hz is a 1.46 ms pulse. */
+    pca_start(b, 0x40, 121);
+    pca_chan(b, 0x40, 0, 500, 800);
+    const char *j = json_of(b, "pwm");
+    CHECK_NEAR(json_num(j, "freq"), 25e6 / (4096.0 * 122), 0.01);
+    CHECK_NEAR(json_num(j, "pulse_us"), 300 / 4096.0 / (25e6 / (4096.0 * 122)) * 1e6, 1);
+    CHECK_NEAR(json_num(j, "angle"), (300 / 4096.0 / (25e6 / (4096.0 * 122)) * 1e6 - 500) / 2000 * 180, 0.2);
+    CHECK(has(j, "\"signal\":true"));
+    /* OFF before ON wraps around the 4096-count period. */
+    pca_chan(b, 0x40, 0, 900, 500);
+    CHECK_NEAR(json_num(json_of(b, "pwm"), "duty"), (4096 - 400) / 4096.0, 1e-4);
+
+    /* Full OFF beats full ON. */
+    pca_chan(b, 0x40, 1, 0x1000, 0x1000);
+    CHECK(pca_rd(b, 0x40, 0x0B) == 0x10 && pca_rd(b, 0x40, 0x0D) == 0x10);
+    pca_chan(b, 0x40, 1, 0x1000, 0);
+    j = json_of(b, "pwm");
+    CHECK(has(j, "\"duty\":[0.9023,1.0000,"));
+
+    /* ALL_LED registers load every channel and read as zero. */
+    uint8_t all[5] = {0xFA, 0, 0, 0, 0x10};
+    pca_wr(b, 0x40, all, 5);
+    CHECK(pca_rd(b, 0x40, 0x09) == 0x10 && pca_rd(b, 0x40, 0x45) == 0x10);
+    CHECK(pca_rd(b, 0x40, 0xFD) == 0);
+
+    /* Auto-increment wraps from LED15_OFF_H to MODE1. */
+    uint8_t wrap[4] = {0x44, 0xAA, 0xFF, 0x01};
+    pca_wr(b, 0x40, wrap, 4);
+    CHECK(pca_rd(b, 0x40, 0x44) == 0xAA && pca_rd(b, 0x40, 0x45) == 0x1F);   /* bits 7..5 reserved */
+    CHECK(pca_rd(b, 0x40, 0x00) == 0x01);
+
+    /* SWRST: the general call address with the byte 0x06 resets the chip;
+     * any other general call byte is not acknowledged. A write of 0 to
+     * register 0x06 at the chip's own address is just LED0_ON_L. */
+    uint8_t not_reset[2] = {0x06, 0x00};
+    pca_wr(b, 0x40, not_reset, 2);
+    CHECK(pca_rd(b, 0x40, 0x00) == 0x01 && pca_rd(b, 0x40, 0x06) == 0x00);
+    uint8_t swrst = 0x06, other = 0x05;
+    CHECK(gb_app_i2c(b, 1, 0x00, &other, 1, NULL, 0) == -1);
+    CHECK(gb_app_i2c(b, 1, 0x00, &swrst, 1, NULL, 0) == 0);
+    CHECK(pca_rd(b, 0x40, 0x00) == 0x11 && pca_rd(b, 0x40, 0xFE) == 0x1E && pca_rd(b, 0x40, 0x45) == 0x10);
+    gb_board_free(b);
+
+    /* A servo with no valid pulse train stays where it is. */
+    b = board("pca9685 name=pwm addr=0x41 servo=3\n");
+    pca_reg(b, 0x41, 0x00, 0x01);                    /* awake at the default 200 Hz, auto-increment off */
+    pca_chan(b, 0x41, 3, 500, 800);
+    j = json_of(b, "pwm");
+    CHECK(has(j, "\"signal\":false") && json_num(j, "angle") == 90);
+    gb_board_free(b);
+}
+
+static void test_motorhat(void)
+{
+    g_test = "motorhat";
+    char err[160];
+    gb_board_t *e = gb_board_new();
+    CHECK(gb_board_load_text(e, "motorhat name=h dc=1 stepper=1\n", err, sizeof err) == -1);
+    gb_board_free(e);
+
+    /* DC motor on M3: PWM on channel 2, IN1 on 4, IN2 on 3. */
+    gb_board_t *b = board("motorhat name=hat addr=0x60 dc=3\n");
+    pca_start(b, 0x60, 3);
+    pca_chan(b, 0x60, 2, 0x1000, 0);                 /* enable fully on */
+    pca_chan(b, 0x60, 4, 0, 1024);                   /* IN1 25 % */
+    pca_chan(b, 0x60, 3, 0, 0x1000);                 /* IN2 off */
+    const char *j = json_of(b, "hat");
+    CHECK_NEAR(json_num(j, "speed"), 25.0, 0.05);
+    CHECK(has(j, "\"state\":\"drive\""));
+    pca_chan(b, 0x60, 4, 0, 0x1000);
+    pca_chan(b, 0x60, 3, 0, 3072);
+    CHECK_NEAR(json_num(json_of(b, "hat"), "speed"), -75.0, 0.05);
+    pca_chan(b, 0x60, 4, 0x1000, 0);
+    pca_chan(b, 0x60, 3, 0x1000, 0);
+    CHECK(has(json_of(b, "hat"), "\"state\":\"brake\""));
+    pca_chan(b, 0x60, 4, 0, 0x1000);
+    pca_chan(b, 0x60, 3, 0, 0x1000);
+    CHECK(has(json_of(b, "hat"), "\"state\":\"coast\""));
+    gb_board_free(b);
+
+    /* Stepper on port 1: coils in Adafruit's order AIN2 (9), BIN1 (11), AIN1 (10), BIN2 (12). */
+    static const int coil_ch[4] = {9, 11, 10, 12};
+    b = board("motorhat name=hat addr=0x60 stepper=1\n");
+    pca_start(b, 0x60, 3);
+    pca_chan(b, 0x60, 8, 0x1000, 0);
+    pca_chan(b, 0x60, 13, 0x1000, 0);
+    #define COILS(m) do { int m_ = (m); for (int k_ = 0; k_ < 4; k_++) pca_chan(b, 0x60, coil_ch[k_], m_ >> k_ & 1 ? 0x1000 : 0, m_ >> k_ & 1 ? 0 : 0x1000); } while (0)
+    COILS(1);                                        /* home on AIN2 */
+    for (int step = 1; step <= 8; step++) COILS(1 << (step % 4));    /* eight full steps forward */
+    j = json_of(b, "hat");
+    CHECK_NEAR(json_num(j, "steps"), 8, 1e-6);
+    CHECK(json_num(j, "back") == 0 && json_num(j, "reversals") == 0);
+    gb_part_set(b, "hat", "reset_counters", 1);
+    /* Half steps backward, as a correct INTERLEAVE sequence: 0, -45, -90, -135, -180 degrees. */
+    static const int back_half[4] = {0x9, 0x8, 0xC, 0x4};     /* {AIN2,BIN2} {BIN2} {AIN1,BIN2} {AIN1} */
+    for (int i = 0; i < 4; i++) COILS(back_half[i]);
+    j = json_of(b, "hat");
+    CHECK_NEAR(json_num(j, "steps"), 6, 1e-6);
+    CHECK(json_num(j, "fwd") == 0 && json_num(j, "reversals") == 0);
+    /* A field that flips half a turn gives the rotor no direction: a stall. */
+    COILS(0x1);                                      /* from {AIN1} straight to {AIN2} */
+    CHECK(json_num(json_of(b, "hat"), "slips") == 1);
+    gb_board_free(b);
+
+    /* The pattern a truncating division picks for the first half step back
+     * from the start ({AIN2,BIN1}, the forward half step) turns the rotor forward. */
+    b = board("motorhat name=hat addr=0x60 stepper=1\n");
+    pca_start(b, 0x60, 3);
+    pca_chan(b, 0x60, 8, 0x1000, 0);
+    pca_chan(b, 0x60, 13, 0x1000, 0);
+    COILS(0x1);                                      /* home on AIN2 */
+    COILS(0x3);                                      /* {AIN2,BIN1} where {AIN2,BIN2} was asked for */
+    j = json_of(b, "hat");
+    CHECK(json_num(j, "fwd") == 1 && json_num(j, "back") == 0);
+    CHECK_NEAR(json_num(j, "steps"), 0.5, 1e-6);
+    #undef COILS
+    gb_board_free(b);
+}
+
 int main(void)
 {
     static void (*const tests[])(void) = {
@@ -570,6 +750,7 @@ int main(void)
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
         test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips, test_faults, test_relay,
+        test_pca9685_registers, test_motorhat,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
     printf("%d checks, %d failed\n", g_checks, g_failed);

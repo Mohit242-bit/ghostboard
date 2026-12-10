@@ -20,3 +20,15 @@ git -C third_party/hcs remote set-url origin "$URL"
 git -C third_party/hcs fetch -q origin
 git -C third_party/hcs checkout -q "$PIN"
 echo "Raspberry-Pi-Hardware-Component-Samples at $PIN"
+
+# Samples QNX has in development, not merged yet, also pinned:
+#   hcs-pr1       the PCA9685 servo controller of pull request #1
+#   hcs-motorkit  the Adafruit DC & Stepper Motor HAT samples (adafruit-motorkit branch)
+pin() { # pin <directory> <commit>
+    [ -d "$1/.git" ] || { git init -q "$1" && git -C "$1" remote add origin "$URL"; }
+    git -C "$1" fetch -q --depth 1 origin "$2"
+    git -C "$1" checkout -q "$2"
+    echo "$(basename "$1") at $2"
+}
+pin third_party/hcs-pr1 bec035364e82519ebdd8993087686b47910e8a18
+pin third_party/hcs-motorkit 3d537561d149d8a1d6c2bfb44244864f600c4f65

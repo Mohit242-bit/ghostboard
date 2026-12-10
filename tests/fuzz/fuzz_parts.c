@@ -27,12 +27,13 @@ static const char BOARD[] =
     "sn3218 name=sn addr=0x54\nbno055 name=bno addr=0x28\nicm20948 name=icm addr=0x69\n"
     "chip name=mcp addr=0x18 def=mcp9808\nchip name=mpu addr=0x68 def=mpu6050\nchip name=ina addr=0x40 def=ina219\n"
     "max7219 name=mx spi=0.0\nmcp3008 name=joy spi=0.1\nws281x name=ws spi=1.0 count=16 order=grb\n"
-    "rover name=rov motors=mot sonar=sonar imu=bno\n";
+    "rover name=rov motors=mot sonar=sonar imu=bno\n"
+    "pca9685 name=pwm addr=0x41 servo=0,1,15\nmotorhat name=hat addr=0x60 dc=3,4 stepper=1\n";
 
 static const char *const KEYS[] = { "pressed", "click", "motion", "key", "hold", "turn", "press", "distance", "lux",
                                      "temp", "humidity", "ain0", "ain3", "x", "y", "ch5", "heading", "roll", "pitch",
                                      "gz", "fault", "fault", "fault_rate", "fault_seed", "reset", "shunt_mv", "bus_v", "ax", "replug", "nokey" };
-static const int ADDRS[] = { 0x23, 0x44, 0x48, 0x27, 0x54, 0x28, 0x69, 0x18, 0x68, 0x40, 0x11 };
+static const int ADDRS[] = {0x23, 0x44, 0x48, 0x27, 0x54, 0x28, 0x69, 0x18, 0x68, 0x40, 0x11, 0x41, 0x60, 0x00};
 
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
 {
@@ -53,7 +54,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
         switch (op) {
         case 0:     /* I2C write then read */
             memcpy(buf, d + i, len);
-            gb_app_i2c(b, 1, ADDRS[a % 11], buf, len, buf + 100, (size_t)(a % 40));
+            gb_app_i2c(b, 1, ADDRS[a % (sizeof ADDRS / sizeof ADDRS[0])], buf, len, buf + 100, (size_t)(a % 40));
             i += len;
             break;
         case 1:     /* SPI exchange */

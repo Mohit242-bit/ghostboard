@@ -1,0 +1,31 @@
+diff -ruN a/adafruit-dc-stepper-hat/c/lib/motor_kit.c b/adafruit-dc-stepper-hat/c/lib/motor_kit.c
+--- a/adafruit-dc-stepper-hat/c/lib/motor_kit.c	2026-12-10 22:57:57.308534536 +0530
++++ b/adafruit-dc-stepper-hat/c/lib/motor_kit.c	2026-12-10 22:57:57.330022489 +0530
+@@ -294,7 +294,10 @@
+   }
+ 
+   int res = EOK;
+-  int duty_cycle = 0xFFFF * (throttle / 100.0);
++  // A duty cycle is a magnitude: the direction comes from which input is
++  // driven. Without abs() a negative throttle wraps when it becomes a uint16_t
++  // below: -10 would drive at 90 % and -100 would not drive at all.
++  int duty_cycle = 0xFFFF * (abs(throttle) / 100.0);
+   if (throttle == 0) {
+     // Brake mode
+     res |= set_pwm_duty_cycle(motor_kit, motor->negative, 0xFFFF);
+@@ -350,8 +353,13 @@
+ static int update_coils(motor_kit_t *motor_kit, stepper_motor_t *stepper,
+                         bool microstepping) {
+   uint16_t duty_cycles[4] = {0, 0, 0, 0};
+-  uint8_t trailing_coil =
+-      positive_modulo((stepper->current_microstep / stepper->microsteps), 4);
++  // Python's // rounds down where C's / rounds toward zero: below position 0
++  // round down here too, or the coils of the mirror-image position are used.
++  int full_step = stepper->current_microstep / stepper->microsteps;
++  if (stepper->current_microstep % stepper->microsteps < 0) {
++    full_step--;
++  }
++  uint8_t trailing_coil = positive_modulo(full_step, 4);
+   uint8_t leading_coil =
+       (trailing_coil + 1) %
+       4; // Always positive so no needed to use positive_modulo

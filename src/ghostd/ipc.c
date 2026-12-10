@@ -23,7 +23,7 @@ static void *ipc_thread(void *arg)
     (void)arg;
     gb_ipc_msg_t *msg = malloc(sizeof *msg);
     uint8_t *rx = malloc(GB_IPC_MAX_DATA);
-    if (!msg || !rx) { gbd_logf("ipc: out of memory"); return NULL; }
+    if (!msg || !rx) { gbd_logf("ipc: out of memory"); goto out; }
 
     for (;;) {
         struct _msg_info info;
@@ -67,6 +67,9 @@ static void *ipc_thread(void *arg)
             MsgError(rcvid, ENOSYS);
         }
     }
+out:
+    free(rx);
+    free(msg);
     return NULL;
 }
 

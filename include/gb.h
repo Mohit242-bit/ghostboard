@@ -69,6 +69,8 @@ typedef struct gb_part_ops {
     /* I2C. Return 0 on ACK, -1 on NACK. */
     int  (*i2c_write)(gb_part_t *p, const uint8_t *data, size_t len);
     int  (*i2c_read)(gb_part_t *p, uint8_t *data, size_t len);
+    /* A write to the I2C general call address 0x00 on this part's bus. Return 0 to ACK. */
+    int  (*general_call)(gb_part_t *p, const uint8_t *data, size_t len);
     /* SPI full-duplex exchange, in place. Return 0 on success. */
     int  (*spi_xfer)(gb_part_t *p, uint8_t *buf, size_t len);
     /* A value set from the bench, the CLI or a test. Return 0 if accepted. */

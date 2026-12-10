@@ -2,7 +2,8 @@
 
 [![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml)
 [![QNX samples: 28 of 28](https://img.shields.io/badge/QNX%20samples-28%20of%2028%20unmodified-0a7d6e)](docs/conformance.md)
-[![Defects found in QNX samples: 7](https://img.shields.io/badge/defects%20found%20in%20QNX%20samples-7%2C%20with%20fixes-c62828)](docs/findings.md)
+[![QNX samples in development: 3 of 3](https://img.shields.io/badge/QNX%20samples%20in%20development-3%20of%203-0a7d6e)](docs/findings.md#samples-qnx-has-in-development-found-before-they-ship)
+[![Defects found in QNX samples: 14](https://img.shields.io/badge/defects%20found%20in%20QNX%20samples-14%2C%20with%20fixes-c62828)](docs/findings.md)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![QNX SDP 8.0](https://img.shields.io/badge/QNX%20SDP-8.0-0a7d6e)](#quick-start)
 
@@ -10,10 +11,11 @@
 
 GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the same device paths, with the same messages, as the real drivers on the QNX Raspberry Pi images. A program written for a real board runs against GhostBoard in QEMU without being changed. A browser bench shows the parts, and fault injection breaks them.
 
-**[▶ Watch it run in your browser](https://mohit242-bit.github.io/ghostboard/demo/)**: replays of real sessions recorded on QNX 8.0, with no QNX needed. The scenes are electrical noise against QNX's SHT3x sample, a driver killed and restarted by SLM, the relay latch, and the rover.
+**[▶ Watch it run in your browser](https://mohit242-bit.github.io/ghostboard/demo/)**: replays of real sessions recorded on QNX 8.0, with no QNX needed. The scenes are electrical noise against QNX's SHT3x sample, a driver killed and restarted by SLM, the relay latch, the rover, and three of QNX's samples that are not released yet: [a servo channel stuck on](https://mohit242-bit.github.io/ghostboard/demo/?replay=servo-pr1), [a motor that runs at 90 % when asked for 10 % reverse](https://mohit242-bit.github.io/ghostboard/demo/?replay=motor-reverse), and [a stepper that lurches forwards while stepping back](https://mohit242-bit.github.io/ghostboard/demo/?replay=stepper-backwards).
 
 - **All 28 of QNX's official hardware sample programs run unmodified**: GPIO, I2C and SPI, from an LED to an LCD, two IMUs and a WS281x strip. Each is checked automatically, by what it printed and by what the virtual parts did ([conformance.md](docs/conformance.md)).
-- **It found 7 defects in QNX's own sample code**, each reproduced on QNX 8.0. Five have a fix ([findings.md](docs/findings.md), [`docs/upstream/`](docs/upstream)).
+- **It runs QNX's samples before QNX releases them.** QNX has three in development, for a PCA9685 servo controller ([pull request #1](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/1)) and the Adafruit DC & Stepper Motor HAT (a development branch). With a register-level PCA9685 and HAT model, all three run unmodified, and servos, DC motors and a stepper move on the bench.
+- **It found 14 defects in QNX's own sample code**, 7 of them in those unreleased samples, each reproduced on QNX 8.0. Twelve have a fix ([findings.md](docs/findings.md), [`docs/upstream/`](docs/upstream)).
 - **When a driver crashes, QNX's SLM restarts it**, and the programs carry on.
 
 > Category: **Low-level Software**. Target: QNX SDP 8.0, QEMU x86_64 (`mkqnximage`), toolchain `qcc -Vgcc_ntox86_64`.
@@ -22,10 +24,10 @@ GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the 
 
 | Criterion | Where to look |
 |---|---|
-| **Technological implementation** | Three QNX processes replace the hardware: a resource manager speaking the `rpi_gpio` `_IO_MSG` protocol ([`io_msg`](src/ghostd/gpio.c#L78), [`resmgr_attach`](src/ghostd/gpio.c#L171)), with edges delivered as pulses ([`MsgDeliverEvent`](src/ghostd/gpio.c#L48)), and DDK I2C and SPI drivers ([`i2c_master_getfuncs`](src/i2c-ghost/i2c_ghost.c#L155), [`spi_init`](src/spi-ghost/spi_ghost.c#L107)). They forward each transfer by native message passing ([`MsgReceive`](src/ghostd/ipc.c#L30)) and reconnect when the server restarts ([`reconnect`](src/i2c-ghost/i2c_ghost.c#L76)). SLM supervises all three ([`slm_config`](tools/ghost#L112)). There are 23 part types at register level, written from datasheets. Tests: 228 host unit checks under ASan/UBSan, libFuzzer, and 28 sample programs plus 6 feature tests run on QNX 8.0. |
+| **Technological implementation** | Three QNX processes replace the hardware: a resource manager speaking the `rpi_gpio` `_IO_MSG` protocol ([`io_msg`](src/ghostd/gpio.c#L78), [`resmgr_attach`](src/ghostd/gpio.c#L171)), with edges delivered as pulses ([`MsgDeliverEvent`](src/ghostd/gpio.c#L48)), and DDK I2C and SPI drivers ([`i2c_master_getfuncs`](src/i2c-ghost/i2c_ghost.c#L155), [`spi_init`](src/spi-ghost/spi_ghost.c#L107)). They forward each transfer by native message passing ([`MsgReceive`](src/ghostd/ipc.c#L30)) and reconnect when the server restarts ([`reconnect`](src/i2c-ghost/i2c_ghost.c#L76)). SLM supervises all three ([`slm_config`](tools/ghost#L112)). There are 25 part types at register level, written from datasheets, down to the PCA9685's auto-increment, sleep-gated prescaler and I2C general-call reset ([`pca9685.c`](src/parts/pca9685.c)). Tests: 268 host unit checks under ASan/UBSan, libFuzzer, and 28 released and 3 in-development sample programs plus 8 feature tests run on QNX 8.0. |
 | **Design** | One command per step ([Quick start](#quick-start)). The bench is served from QNX itself: parts light up, sliders set sensor values, a fault menu breaks any part, and the log explains every bus transfer in words. A [codelab](docs/codelab/ghostboard-no-hardware.md) takes a newcomer from clone to "break the hardware". |
-| **Potential impact** | QNX teaches embedded development to students through QNX Everywhere, but every hardware sample needs a Raspberry Pi and parts. Every lab and CI pipeline needs hardware too. GhostBoard removes both requirements. Its [fault injection](docs/faults.md) is the testing ISO 26262 asks for in the automotive market QNX serves, which normally means a lab and broken parts. |
-| **Innovation** | It works because on QNX a driver is just a process: on Linux the same needs kernel modules. GhostBoard turns that into a finding machine. Crashing its own drivers found two lock and descriptor bugs in QNX's I2C/SPI client libraries. A [graded fault campaign](docs/robustness.md) found silent data corruption and hangs in the samples. A 40 ms button tap latches the relay sample's electromagnet on. |
+| **Potential impact** | QNX teaches embedded development to students through QNX Everywhere, but every hardware sample needs a Raspberry Pi and parts. Every lab and CI pipeline needs hardware too. GhostBoard removes both requirements, and lets QNX's own sample authors test a new sample before the hardware is on the desk: it ran three of QNX's unreleased motor samples and found seven defects in them. Its [fault injection](docs/faults.md) is the testing ISO 26262 asks for in the automotive market QNX serves, which normally means a lab and broken parts. |
+| **Innovation** | It works because on QNX a driver is just a process: on Linux the same needs kernel modules. GhostBoard turns that into a finding machine. Crashing its own drivers found two lock and descriptor bugs in QNX's I2C/SPI client libraries. A [graded fault campaign](docs/robustness.md) found silent data corruption and hangs in the samples. A 40 ms button tap latches the relay sample's electromagnet on. In QNX's unreleased motor library, a 10 % reverse throttle runs the motor at 90 %, and backward steps lurch forwards: porting bugs from Python (`abs()` dropped, `//` rounds down where C's `/` does not) that only a moving motor shows. |
 | **Evidence** | Generated on the target: [conformance.md](docs/conformance.md), [robustness.md](docs/robustness.md). Reproducer: [`tests/target/i2c_lock_repro.c`](tests/target/i2c_lock_repro.c). Fixes: [`docs/upstream/`](docs/upstream). |
 
 ### What it found in QNX's samples
@@ -39,6 +41,13 @@ GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the 
 | E | `mcp3008-joystick` | a missing chip reads as a valid stick position | [0003](docs/upstream/0003-mcp3008-check-null-bit.patch) | [PR #5](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/5) |
 | F | `ultrasonic` | blocks for an echo with no timeout, so one lost echo hangs it | described | [issue #8](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/8) |
 | G | `eletromagnet-relay` | a tap under 100 ms leaves the 12 V magnet energized | [0004](docs/upstream/0004-relay-follow-button.patch) | [PR #6](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/6) |
+| H | `pca9685-servo-controller` (unreleased) | without `-f`, a channel write lands in one register: the output stays off, or sticks at 99.98 % | [0005](docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) | UPSTREAM_PR1 |
+| I | `pca9685-servo-controller` (unreleased) | `-a 0x41` is read as address 0, the general call address | [0005](docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) | UPSTREAM_PR1 |
+| J | `pca9685-servo-controller` (unreleased) | `-f 20` runs at 124.6 Hz and reports success | [0005](docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) | UPSTREAM_PR1 |
+| K | `pca9685-servo-controller` (unreleased) | the soft reset writes LED0_ON_L and resets nothing | [0005](docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) | UPSTREAM_PR1 |
+| L | `pca9685-servo-controller` (unreleased) | every channel is left with equal ON and OFF counts, which the datasheet forbids | [0005](docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) | UPSTREAM_PR1 |
+| M | motor HAT library (unreleased) | reverse throttle wraps: -10 runs at 90 %, -100 stops the motor | [0006](docs/upstream/in-development/0006-motor-kit-reverse-and-backward-steps.patch) | UPSTREAM_KIT |
+| N | motor HAT library (unreleased) | stepping backwards past the start lurches forwards and loses a step | [0006](docs/upstream/in-development/0006-motor-kit-reverse-and-backward-steps.patch) | UPSTREAM_KIT |
 
 These are findings in sample code, not in the QNX OS. Each fix was verified on QNX 8.0 in QEMU with GhostBoard; none has been tested on a physical Raspberry Pi yet.
 
@@ -58,7 +67,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
  browser ── HTTP ──► ghostd ◄── MsgSend ── i2c-ghost  ◄── devctl ── your app
  (the bench)          │  ▲ ◄── MsgSend ── spi-ghost  ◄── devctl ── your app
                       │  └──── _IO_MSG on /dev/gpio/msg ◄────────── your app
-                      └─ part models: 22 built in + any .chip file
+                      └─ part models: 24 built in + any .chip file
 ```
 
 ## What is in it
@@ -66,7 +75,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **`ghostd`**: the board model, the GPIO resource manager (levels, pulls, edge events as pulses, PWM), and the bench web page.
 - **`i2c-ghost`**: an I2C controller driver built on the QNX DDK I2C framework (`libi2c-master`).
 - **`spi-ghost`**: an SPI controller driver built on the QNX DDK SPI framework (`libio-spi`).
-- **23 part types** at register level (22 chips and components, plus the declarative `chip`): LED, RGB LED, relay, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
+- **25 part types** at register level (24 chips and components, plus the declarative `chip`): LED, RGB LED, relay, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x, PCA9685 with hobby servos, and the Adafruit DC & Stepper Motor HAT (a PCA9685 and two TB6612 H-bridges driving DC motors and a stepper).
 - **Phone mode**: open `http://localhost:8080/?phone` on an Android phone connected with `adb reverse tcp:8080 tcp:8080`. Tilting the phone drives the virtual IMU, and covering its camera drives the light sensor. QNX's unmodified samples read your phone's real motion and light. Board: `boards/phone.conf`.
 - **For AI coding agents**: `tools/ghost_mcp.py` is an MCP server. It lets an agent such as Claude Code start boards, run its own QNX programs, change sensor inputs, inject faults and read the bus log, testing hardware code it writes against parts it is free to break. See [docs/ai-agent.md](docs/ai-agent.md).
 - **Recorded demos**: `tools/record_session.py` records a session on QNX (board state, bus log, program output). `?replay=` plays it back in the bench with no QNX. `tools/build-demo.sh` builds the static page in `docs/demo/`.

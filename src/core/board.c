@@ -440,6 +440,21 @@ int gb_app_i2c(gb_board_t *b, int bus, int addr, const uint8_t *tx, size_t txlen
                uint8_t *rx, size_t rxlen)
 {
     char hex[72];
+    if (addr == 0 && txlen && !rxlen) {
+        /* The general call address: every part on the bus that understands
+         * the message acts on it (the PCA9685's software reset, for example). */
+        int acked = 0;
+        log_bytes(hex, sizeof hex, tx, txlen);
+        gb_log(b, "i2c%d 0x00 general call: write [%s]", bus, hex);
+        for (int i = 0; i < b->nparts; i++) {
+            gb_part_t *q = b->parts[i];
+            if (q->i2c_bus == bus && q->fault != GB_FAULT_UNPLUGGED && q->ops->general_call &&
+                !q->ops->general_call(q, tx, txlen))
+                acked = 1;
+        }
+        if (!acked) gb_log(b, "i2c%d 0x00 general call: no device answered (NACK)", bus);
+        return acked ? 0 : -1;
+    }
     gb_part_t *p = i2c_part(b, bus, addr);
     if (!p || p->fault == GB_FAULT_UNPLUGGED) {
         gb_log(b, "i2c%d 0x%02X: no answer (NACK)%s", bus, addr,

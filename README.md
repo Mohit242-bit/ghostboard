@@ -10,6 +10,8 @@
 
 GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the same device paths, with the same messages, as the real drivers on the QNX Raspberry Pi images. A program written for a real board runs against GhostBoard in QEMU without being changed. A browser bench shows the parts, and fault injection breaks them.
 
+**[▶ Watch it run in your browser](https://mohit242-bit.github.io/ghostboard/demo/)**: replays of real sessions recorded on QNX 8.0, with no QNX needed. The scenes are electrical noise against QNX's SHT3x sample, a driver killed and restarted by SLM, the relay latch, and the rover.
+
 - **All 28 of QNX's official hardware sample programs run unmodified**: GPIO, I2C and SPI, from an LED to an LCD, two IMUs and a WS281x strip. Each is checked automatically, by what it printed and by what the virtual parts did ([conformance.md](docs/conformance.md)).
 - **It found 7 defects in QNX's own sample code**, each reproduced on QNX 8.0. Five have a fix ([findings.md](docs/findings.md), [`docs/upstream/`](docs/upstream)).
 - **When a driver crashes, QNX's SLM restarts it**, and the programs carry on.
@@ -65,6 +67,8 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **`i2c-ghost`**: an I2C controller driver built on the QNX DDK I2C framework (`libi2c-master`).
 - **`spi-ghost`**: an SPI controller driver built on the QNX DDK SPI framework (`libio-spi`).
 - **23 part types** at register level (22 chips and components, plus the declarative `chip`): LED, RGB LED, relay, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
+- **Phone mode**: open `http://localhost:8080/?phone` on an Android phone connected with `adb reverse tcp:8080 tcp:8080`. Tilting the phone drives the virtual IMU, and covering its camera drives the light sensor. QNX's unmodified samples read your phone's real motion and light. Board: `boards/phone.conf`.
+- **Recorded demos**: `tools/record_session.py` records a session on QNX (board state, bus log, program output). `?replay=` plays it back in the bench with no QNX. `tools/build-demo.sh` builds the static page in `docs/demo/`.
 - **The bench**: a web page served from the QNX target. Parts light up, sliders set sensor values, a log explains each bus transfer in words.
 - **The Rover**: a virtual two-wheel robot in an arena, wired to the motor, sonar and IMU parts. `examples/rover` is a QNX control program that drives it using only QNX's client libraries.
 - **Chips from text files**: a register-mapped I2C chip is a ten-line `.chip` file, not C code. See [docs/adding-a-chip.md](docs/adding-a-chip.md).

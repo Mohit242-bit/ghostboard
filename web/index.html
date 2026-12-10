@@ -50,12 +50,44 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 #log .why{color:var(--accent)}
 .side{display:grid;gap:14px;align-content:start}
 svg text{fill:var(--mute);font-size:10px}
+/* Phone mode (?phone): the phone's own sensors drive the virtual parts. */
+body.phone main,body.phone header{display:none}
+#phone{display:none;padding:14px 16px 32px;max-width:520px;margin:0 auto}
+body.phone #phone{display:grid;gap:12px}
+#phone h1{font-size:20px;margin:4px 0 0}
+#phone .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+#phone .tile b{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+#phone .val{font:600 26px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+#phone button{font:inherit;font-weight:600;padding:12px 14px;border-radius:10px;border:0;background:var(--accent);color:#fff;width:100%;min-height:48px}
+#phone .glow{height:120px;border-radius:12px;border:1px solid var(--line);background:var(--pin0);transition:background .05s,box-shadow .05s}
+#phone .alarm{display:none;background:var(--bad);color:#fff;border-radius:12px;padding:14px;font-weight:700;text-align:center}
+#phone .alarm.on{display:block}
+#phone video{display:none}
+/* Replay mode (?replay=<recording> or the static demo): a recorded QNX session. */
+#replay{display:none}
+body.replay #replay{display:block;padding:0 16px;max-width:1200px;margin:0 auto}
+#replay .banner{font-size:12px;color:var(--mute);margin:0 0 8px}
+#replay .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+#replay select,#replay button{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:36px}
+#replay .cap{font-size:17px;font-weight:600;line-height:1.35;min-height:48px;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent)}
+#replay progress{flex:1;min-width:120px;height:8px;accent-color:var(--accent)}
+#term{background:#0d1117;color:#d1d9e0;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;border-radius:8px;padding:8px 10px;margin:0}
+#term .cmd{color:#7ee787}
+#term .bad{color:#ff7b72;font-weight:700}
+body.replay .plug{pointer-events:none;opacity:.7}
+body.replay input[type=range],body.replay button.key{pointer-events:none}
 </style>
 </head>
 <body>
+<div id="replay">
+  <div class="bar"><select id="rscene" aria-label="Scene"></select><button id="rplay">Pause</button><button id="rrestart">Restart</button><progress id="rprog" max="1" value="0"></progress></div>
+  <div class="cap" id="rcap" aria-live="polite"></div>
+  <p class="banner" id="rbanner"></p>
+</div>
 <header><h1>GhostBoard <span id="title"></span></h1><span id="status" class="off">connecting…</span></header>
 <main>
   <div class="side">
+    <section class="card" id="termcard" hidden><h2>QNX terminal</h2><pre id="term"></pre></section>
     <section class="card"><h2>GPIO header (BCM numbers)</h2><div id="pins"></div></section>
     <section id="parts"></section>
   </div>
@@ -63,11 +95,20 @@ svg text{fill:var(--mute);font-size:10px}
     <section class="card"><h2>Bus traffic, explained</h2><div id="log"></div></section>
   </div>
 </main>
+<div id="phone">
+  <h1>GhostBoard phone</h1>
+  <div class="meta" id="pstatus">connecting…</div>
+  <div class="tile"><b>Tilt → <span id="pimu">no IMU on this board</span></b><div class="val" id="ptilt">–</div><div class="meta">Heading, roll and pitch from this phone go to the virtual IMU. QNX's sample reads them over I2C.</div></div>
+  <div class="tile"><b>Light → <span id="plux">no light sensor on this board</span></b><div class="val" id="plight">–</div><button id="pcam">Use the camera as the light sensor</button><video id="pvideo" playsinline muted></video><div class="meta">Cover the camera to make it dark.</div></div>
+  <div class="tile"><b>LED → <span id="pled">no LED on this board</span></b><div class="glow" id="pglow"></div></div>
+  <div class="alarm" id="palarm">RELAY ENERGIZED</div>
+  <div class="meta">Keep this page open and the screen on. The phone reaches GhostBoard on <code>localhost</code> through <code>adb reverse</code>.</div>
+</div>
 <script>
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const send = (part, key, value) => fetch(`/api/set?part=${encodeURIComponent(part)}&key=${key}&value=${value}`).catch(() => {});
+let send = (part, key, value) => fetch(`/api/set?part=${encodeURIComponent(part)}&key=${key}&value=${value}`).catch(() => {});
 const hex = n => "#" + (n >>> 0).toString(16).padStart(6, "0");
 const SEG = ["M12 6h28", "M42 8v24", "M42 36v24", "M12 62h28", "M10 36v24", "M10 8v24", "M12 34h28"];
 function segSvg(mask) {
@@ -217,7 +258,136 @@ function connect() {
   es.onmessage = e => draw(JSON.parse(e.data));
   es.onerror = () => { s.textContent = "disconnected, retrying…"; s.className = "off"; };
 }
-connect();
+/* ---------------------------------------------------------- phone mode */
+function phoneMode() {
+  document.body.classList.add("phone");
+  const st = { imu: null, light: null, led: null, relay: null, pose: null, sent: 0, lux: null, relayOn: false };
+  const setMany = (part, obj) => fetch(`/api/setmany?part=${encodeURIComponent(part)}&` +
+    Object.entries(obj).map(([k, v]) => `${k}=${v.toFixed(2)}`).join("&")).catch(() => {});
+  // Find the parts to drive and to show.
+  async function scan() {
+    try {
+      const b = await (await fetch("/api/state")).json();
+      const find = (...types) => b.parts.find(p => types.includes(p.type));
+      const imu = find("bno055", "icm20948"), light = find("bh1750"), led = find("led", "rgbled"), relay = find("relay");
+      st.imu = imu && imu.name; st.light = light && light.name; st.led = led; st.relay = relay;
+      $("#pimu").textContent = imu ? `${imu.name} (${imu.type})` : "no IMU on this board";
+      $("#plux").textContent = light ? `${light.name} (${light.type})` : "no light sensor on this board";
+      $("#pled").textContent = led ? led.name : relay ? relay.name : "no LED on this board";
+      $("#pstatus").textContent = "live: " + b.title;
+      if (led) {
+        const s = led.s, g = $("#pglow");
+        const c = led.type === "rgbled" ? `rgb(${s.r * 255},${s.g * 255},${s.b * 255})` : (s.on ? ({red: "#e53935", green: "#43a047", yellow: "#fdd835", blue: "#1e88e5", white: "#f5f5f5"}[s.color] || "#e53935") : "");
+        const on = led.type === "rgbled" ? (s.r | s.g | s.b) : s.on;
+        g.style.background = on ? c : ""; g.style.boxShadow = on ? `0 0 40px ${c}` : "";
+      } else if (relay) {
+        $("#pglow").style.background = relay.s.on ? "#c62828" : "";
+      }
+      if (relay) {
+        $("#palarm").classList.toggle("on", relay.s.on);
+        if (relay.s.on && !st.relayOn && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        st.relayOn = relay.s.on;
+      }
+    } catch (e) { $("#pstatus").textContent = "cannot reach GhostBoard, retrying…"; }
+  }
+  setInterval(scan, 150); scan();
+  // Tilt: the phone's orientation becomes the IMU's pose.
+  let gyro = { gx: 0, gy: 0, gz: 0 };
+  addEventListener("devicemotion", e => { const r = e.rotationRate; if (r && r.alpha != null) gyro = { gx: r.beta, gy: r.gamma, gz: r.alpha }; });
+  addEventListener("deviceorientation", e => {
+    if (e.alpha == null) return;
+    const heading = (360 - e.alpha) % 360, pitch = Math.max(-90, Math.min(90, e.beta)), roll = e.gamma;
+    $("#ptilt").textContent = `${heading.toFixed(0)}°  ${roll.toFixed(0)}°  ${pitch.toFixed(0)}°`;
+    const now = performance.now();
+    if (!st.imu || now - st.sent < 100) return;
+    st.sent = now;
+    setMany(st.imu, { heading, roll, pitch, gx: gyro.gx || 0, gy: gyro.gy || 0, gz: gyro.gz || 0 });
+  });
+  // Light: the camera's average brightness becomes lux.
+  $("#pcam").onclick = async () => {
+    try {
+      const v = $("#pvideo");
+      v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: 160, height: 120 }, audio: false });
+      await v.play();
+      const c = document.createElement("canvas"); c.width = 32; c.height = 24; const g = c.getContext("2d", { willReadFrequently: true });
+      $("#pcam").textContent = "Camera on";
+      setInterval(() => {
+        g.drawImage(v, 0, 0, 32, 24);
+        const d = g.getImageData(0, 0, 32, 24).data; let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        const luma = sum / (d.length / 4) / 255, lux = Math.round(luma * luma * 2000);
+        $("#plight").textContent = lux + " lx";
+        if (st.light && lux !== st.lux) { st.lux = lux; setMany(st.light, { lux }); }
+      }, 200);
+    } catch (e) { $("#pcam").textContent = "Camera not available: " + e.name; }
+  };
+}
+/* --------------------------------------------------------- replay mode */
+function replayMode(first) {
+  document.body.classList.add("replay");
+  $("#termcard").hidden = false;
+  send = () => Promise.resolve();                 // a recording takes no input
+  pullLog = async () => {};
+  const base = first.replace(/[^/]*$/, "");
+  let rec = null, t0 = 0, paused = false, pausedAt = 0, fi = 0, li = 0, oi = 0, ci = 0, timer = 0;
+  const term = $("#term"), log = $("#log");
+  const bad = /fail|error|mismatch|discarded|Bad file|Killed/i;
+  function reset() {
+    fi = li = oi = ci = 0; term.textContent = ""; log.textContent = ""; $("#rcap").textContent = "";
+    for (const k in cards) { cards[k].remove(); delete cards[k]; }
+    $("#pins").textContent = ""; draw.seq = undefined;
+    t0 = performance.now(); paused = false; $("#rplay").textContent = "Pause";
+  }
+  function tick() {
+    if (!rec || paused) return;
+    const t = (performance.now() - t0) / 1000;
+    while (fi < rec.frames.length && rec.frames[fi].t <= t) {
+      const f = rec.frames[fi++];
+      draw({ title: f.title, pins: f.pins, parts: f.parts, log_seq: draw.seq });
+    }
+    while (li < rec.log.length && rec.log[li].t <= t) {
+      const r = rec.log[li++], why = explain(r.text), d = el("div");
+      d.innerHTML = `<span class="t">${r.t.toFixed(3)}</span> `; d.append(r.text);
+      if (why) d.append(el("div", "why", "→ " + why));
+      log.append(d);
+      while (log.children.length > 200) log.firstChild.remove();
+      log.scrollTop = log.scrollHeight;
+    }
+    while (oi < rec.out.length && rec.out[oi].t <= t) {
+      const o = rec.out[oi++];
+      if (o.cmd) { term.append(el("span", "cmd", "")); term.lastChild.textContent = o.text; }
+      else for (const line of o.text.split(/(?<=\n)/)) { const sp = el("span", bad.test(line) ? "bad" : ""); sp.textContent = line; term.append(sp); }
+      term.scrollTop = term.scrollHeight;
+    }
+    while (ci < rec.captions.length && rec.captions[ci].t <= t) $("#rcap").textContent = rec.captions[ci++].text;
+    $("#rprog").value = Math.min(1, t / rec.duration);
+    if (t > rec.duration + 3) { load($("#rscene").value); return; }   // loop
+  }
+  async function load(url) {
+    rec = await (await fetch(url)).json();
+    $("#rbanner").textContent = `Replay of a session recorded on ${rec.target} on ${rec.recorded}: what QNX's programs printed, the board state and every bus transfer, with their real timing. No QNX is running in your browser.`;
+    document.title = "GhostBoard · " + rec.title;
+    reset();
+  }
+  $("#rplay").onclick = () => {
+    if (paused) { t0 += performance.now() - pausedAt; paused = false; $("#rplay").textContent = "Pause"; }
+    else { paused = true; pausedAt = performance.now(); $("#rplay").textContent = "Play"; }
+  };
+  $("#rrestart").onclick = () => load($("#rscene").value);
+  $("#rscene").onchange = () => { load($("#rscene").value); history.replaceState(null, "", "?replay=" + encodeURIComponent($("#rscene").value)); };
+  fetch(base + "index.json").then(r => r.json()).then(list => {
+    for (const sc of list) { const o = el("option", "", sc.title); o.value = base + sc.name + ".json"; $("#rscene").append(o); }
+    $("#rscene").value = first;
+  }).catch(() => {});
+  $("#status").textContent = "replay"; $("#status").className = "";
+  load(first);
+  timer = setInterval(tick, 30);
+}
+const Q = new URLSearchParams(location.search);
+if (Q.has("phone")) phoneMode();
+else if (Q.get("replay")) replayMode(Q.get("replay"));
+else if (window.GB_STATIC) replayMode("recordings/sht3x-noise.json");
+else connect();
 </script>
 </body>
 </html>

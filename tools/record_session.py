@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Record a GhostBoard session on a QNX target, for replay without QNX.
+
+A recording holds everything the bench showed: the board state as ghostd
+streamed it, every bus log line, what each program printed on its terminal,
+and captions, all with timestamps. The bench page replays it with
+?replay=<file>, so anyone can watch a real QNX run in a browser.
+
+Usage:
+    tools/ghost up && tools/ghost deploy
+    tools/record_session.py                 # every scene
+    tools/record_session.py sht3x crash     # scenes whose name contains a word
+
+Writes docs/demo/recordings/<scene>.json and docs/demo/recordings/index.json.
+
+SPDX-License-Identifier: Apache-2.0
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests", "conformance"))
+from run import GHOST, HTTP, ghost, setv  # noqa: E402
+
+OUT = os.path.join(ROOT, "docs", "demo", "recordings")
+MIN_FRAME_S = 0.04          # at most 25 board frames a second
+
+
+class Recorder:
+    def __init__(self, name, title):
+        self.name, self.title = name, title
+        self.t0 = time.time()
+        self.frames, self.log, self.out, self.captions = [], [], [], []
+        self.stop_flag = False
+        self.log_after = 0
+        self.procs = []
+        self.lock = threading.Lock()
+
+    def now(self):
+        return round(time.time() - self.t0, 3)
+
+    # The board, as ghostd streams it to the bench.
+    def _stream(self):
+        while not self.stop_flag:
+            try:
+                with urllib.request.urlopen(HTTP + "/api/events", timeout=10) as r:
+                    last, last_key = 0.0, None
+                    clock = None        # (wall time, board time) of the first frame
+                    for raw in r:
+                        if self.stop_flag:
+                            return
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data: "):
+                            continue
+                        st = json.loads(line[6:])
+                        # Timestamp with ghostd's own clock: a frame may arrive late,
+                        # but its board time says when the state really changed.
+                        if clock is None or st["time"] < clock[1]:
+                            clock = (self.now(), st["time"])
+                        t = round(clock[0] + st["time"] - clock[1], 3)
+                        key = json.dumps([st["pins"], st["parts"]], sort_keys=True)
+                        if key == last_key:
+                            continue
+                        frame = {"t": t, "title": st["title"], "pins": st["pins"], "parts": st["parts"]}
+                        with self.lock:
+                            if self.frames and t - last < MIN_FRAME_S:
+                                # A burst: keep the newest state at the burst's start
+                                # time, never drop it (an LED change right after a
+                                # button edge must not be lost).
+                                frame["t"] = self.frames[-1]["t"]
+                                self.frames[-1] = frame
+                            else:
+                                self.frames.append(frame)
+                                last = t
+                        last_key = key
+            except Exception:
+                time.sleep(0.2)     # ghostd restarting, for example
+
+    def _pull_log(self):
+        try:
+            with urllib.request.urlopen("%s/api/log?after=%d" % (HTTP, self.log_after), timeout=5) as r:
+                rows = json.load(r)
+        except Exception:
+            return
+        t = self.now()
+        with self.lock:
+            for e in rows:
+                self.log_after = max(self.log_after, e["seq"])
+                self.log.append({"t": t, "text": e["text"]})
+
+    def _logs(self):
+        while not self.stop_flag:
+            self._pull_log()
+            time.sleep(0.1)
+
+    def start(self):
+        threading.Thread(target=self._stream, daemon=True).start()
+        threading.Thread(target=self._logs, daemon=True).start()
+        time.sleep(0.5)
+
+    # Programs, run on a terminal on the target, output timestamped.
+    def run(self, program, args=""):
+        ghost("sh", "mkdir -p /data/ghostboard/run")
+        cmd = "cd /data/ghostboard/run && exec /data/ghostboard/samples/%s %s" % (program, args)
+        p = subprocess.Popen([GHOST, "tty", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT)
+        self.out.append({"t": self.now(), "text": "$ %s\n" % program, "cmd": True})
+
+        def read():
+            for chunk in iter(lambda: p.stdout.read1(4096), b""):
+                text = chunk.decode("utf-8", "replace").replace("\r\n", "\n")
+                with self.lock:
+                    self.out.append({"t": self.now(), "text": text})
+        threading.Thread(target=read, daemon=True).start()
+        self.procs.append((program, p))
+        return p
+
+    def stop_program(self, program):
+        for name, p in self.procs:
+            if name == program and p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+        ghost("sh", "slay -f %s >/dev/null 2>&1; true" % program)
+        self.out.append({"t": self.now(), "text": "^C\n", "cmd": True})
+
+    def caption(self, text):
+        self.captions.append({"t": self.now(), "text": text})
+
+    def shell(self, text, *args):
+        """A host command shown on the terminal, then run (tools/ghost ...)."""
+        self.out.append({"t": self.now(), "text": "$ %s\n" % text, "cmd": True})
+        r = ghost(*args)
+        if r.strip():
+            self.out.append({"t": self.now(), "text": r if r.endswith("\n") else r + "\n"})
+
+    def finish(self):
+        for name, _ in self.procs:
+            self.stop_program(name)
+        time.sleep(0.5)
+        self.stop_flag = True
+        self._pull_log()
+        rec = {
+            "name": self.name, "title": self.title,
+            "recorded": time.strftime("%Y-%m-%d"),
+            "target": "QNX 8.0, QEMU x86_64",
+            "duration": self.now(),
+            "frames": self.frames, "log": self.log, "out": self.out, "captions": self.captions,
+        }
+        os.makedirs(OUT, exist_ok=True)
+        with open(os.path.join(OUT, self.name + ".json"), "w") as f:
+            json.dump(rec, f, separators=(",", ":"))
+        return rec
+
+
+# ---------------------------------------------------------------- scenes
+
+def scene_button():
+    ghost("start", "led-button")
+    r = Recorder("button", "A button press reaches QNX's led-button sample as a pulse")
+    r.start()
+    r.caption("QNX's own led-button sample, unmodified, on QNX 8.0. No Raspberry Pi.")
+    r.run("led-button")
+    time.sleep(2)
+    for i in range(3):
+        r.caption("Press %d: the edge reaches the program as a pulse, and it toggles the LED." % (i + 1))
+        setv("btn1", "click", 150)
+        time.sleep(1.6)
+    return r
+
+
+def scene_sht3x():
+    ghost("start", "temp-humidity-sht3x")
+    r = Recorder("sht3x-noise", "Electrical noise: QNX's SHT3x sample prints corrupted readings; with a CRC check it does not")
+    r.start()
+    r.caption("QNX's temp-humidity-sht3x sample reads a virtual SHT3x over I2C.")
+    r.run("temp-humidity-sht3x")
+    time.sleep(2.5)
+    r.caption("Move the temperature: the program follows, to 0.01 °C.")
+    for v in (26, 28, 30):
+        setv("climate", "temp", v)
+        time.sleep(1.0)
+    time.sleep(1)
+    r.caption("Now inject noise: one bit flipped in half of the readings.")
+    setv("climate", "fault_seed", 7)
+    setv("climate", "fault_rate", 0.5)
+    r.shell("tools/ghost fault climate bitflip 0.5", "fault", "climate", "bitflip", "0.5")
+    time.sleep(6)
+    r.caption("Wrong temperatures, printed as valid. The sensor sends a CRC; the sample never checks it.")
+    time.sleep(3)
+    r.stop_program("temp-humidity-sht3x")
+    r.caption("The same sample with a 12-line CRC check (patch 0002, sent to QNX as PR #4):")
+    r.run("temp-humidity-sht3x-crc")
+    time.sleep(8)
+    r.caption("Same seeded fault: every damaged reading is caught and discarded.")
+    time.sleep(2)
+    ghost("fault", "climate", "none")
+    return r
+
+
+def scene_crash():
+    ghost("start", "chip-mcp9808")
+    r = Recorder("crash", "Kill the I2C driver: QNX's SLM restarts it, the program carries on")
+    r.start()
+    r.caption("A temperature sensor read once a second. The I2C driver is a process, supervised by QNX's SLM.")
+    r.run("mcp9808")
+    time.sleep(3)
+    setv("temp", "temp", 30)
+    time.sleep(2)
+    r.caption("Kill the I2C driver the hard way.")
+    r.shell("tools/ghost crash i2c-ghost", "crash", "i2c-ghost")
+    time.sleep(2.5)
+    r.caption("SLM started a new driver within a second. The program reopened the bus and goes on.")
+    setv("temp", "temp", 31.5)
+    time.sleep(4)
+    return r
+
+
+def scene_relay():
+    ghost("start", "eletromagnet-relay")
+    r = Recorder("relay", "A 40 ms tap leaves the relay sample's electromagnet energized")
+    r.start()
+    r.caption("QNX's eletromagnet-relay sample: the magnet should be on only while the button is held.")
+    r.run("eletromagnet-relay")
+    time.sleep(2)
+    r.caption("Hold the button for 0.4 s: on, then off. Correct.")
+    setv("btn", "click", 400)
+    time.sleep(2)
+    r.caption("Now a quick 40 ms tap...")
+    setv("btn", "click", 40)
+    time.sleep(2.5)
+    r.caption("...and the 12 V magnet stays energized. The release came within the 100 ms debounce and was ignored.")
+    time.sleep(2)
+    r.stop_program("eletromagnet-relay")
+    r.caption("With patch 0004 (PR #6 to QNX), the relay follows the button:")
+    r.run("eletromagnet-relay-fixed")
+    time.sleep(1.5)
+    for hold in (400, 40, 15):
+        setv("btn", "click", hold)
+        time.sleep(1.2)
+    r.caption("Off after every press, however short.")
+    time.sleep(1.5)
+    return r
+
+
+def scene_rover():
+    ghost("start", "rover")
+    r = Recorder("rover", "A QNX control program drives a robot that does not exist")
+    r.start()
+    r.caption("examples/rover: a QNX program reads the sonar and the compass, and drives two motors.")
+    r.run("rover")
+    time.sleep(14)
+    r.caption("Unplug the sonar: the program stops the motors, and drives on when the echo returns.")
+    setv("sonar", "fault", 1)
+    time.sleep(3)
+    setv("sonar", "fault", 0)
+    time.sleep(5)
+    return r
+
+
+SCENES = [("button", scene_button), ("sht3x-noise", scene_sht3x), ("crash", scene_crash),
+          ("relay", scene_relay), ("rover", scene_rover)]
+
+
+def main():
+    args = sys.argv[1:]
+    index_path = os.path.join(OUT, "index.json")
+    index = {}
+    if os.path.exists(index_path):
+        index = {s["name"]: s for s in json.load(open(index_path))}
+    for name, fn in SCENES:
+        if args and not any(a in name for a in args):
+            continue
+        sys.stdout.write("%-12s " % name)
+        sys.stdout.flush()
+        rec = fn().finish()
+        index[name] = {"name": name, "title": rec["title"], "duration": rec["duration"], "recorded": rec["recorded"]}
+        print("%5.1f s, %d frames, %d log lines, %d output chunks" % (
+            rec["duration"], len(rec["frames"]), len(rec["log"]), len(rec["out"])))
+    ghost("stop")
+    order = [n for n, _ in SCENES]
+    with open(index_path, "w") as f:
+        json.dump(sorted(index.values(), key=lambda s: order.index(s["name"]) if s["name"] in order else 99), f, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

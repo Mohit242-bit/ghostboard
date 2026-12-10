@@ -154,13 +154,16 @@ def t_led_button():
     s = Sample("led-button")
     time.sleep(0.6)
     expect(part("led1")["on"] is False, "LED should start off")
-    setv("btn1", "click", 120)
-    wait_for("LED on after first press", lambda: part("led1")["on"], 3)
-    time.sleep(0.5)
-    setv("btn1", "click", 120)
-    wait_for("LED off after second press", lambda: not part("led1")["on"], 3)
+    for _ in range(2):
+        setv("btn1", "pressed", 1)
+        wait_for("LED on while the button is held", lambda: part("led1")["on"], 3)
+        time.sleep(0.4)
+        expect(part("led1")["on"] is True, "LED should stay on while the button is held")
+        setv("btn1", "pressed", 0)
+        wait_for("LED off when the button is released", lambda: not part("led1")["on"], 3)
+        time.sleep(0.4)
     s.stop()
-    return "button edge events arrive as pulses; each press toggles the LED"
+    return "button edges arrive as pulses; the LED is on while the button is held and off when it is released"
 
 
 def t_relay():

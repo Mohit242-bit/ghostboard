@@ -1,0 +1,32 @@
+[
+ {
+  "name": "button",
+  "title": "A button press reaches QNX's led-button sample as a pulse",
+  "duration": 8.084,
+  "recorded": "2026-12-10"
+ },
+ {
+  "name": "sht3x-noise",
+  "title": "Electrical noise: QNX's SHT3x sample prints corrupted readings; with a CRC check it does not",
+  "duration": 27.301,
+  "recorded": "2026-12-10"
+ },
+ {
+  "name": "crash",
+  "title": "Kill the I2C driver: QNX's SLM restarts it, the program carries on",
+  "duration": 12.964,
+  "recorded": "2026-12-10"
+ },
+ {
+  "name": "relay",
+  "title": "A 40 ms tap leaves the relay sample's electromagnet energized",
+  "duration": 16.838,
+  "recorded": "2026-12-10"
+ },
+ {
+  "name": "rover",
+  "title": "A QNX control program drives a robot that does not exist",
+  "duration": 23.312,
+  "recorded": "2026-12-10"
+ }
+]

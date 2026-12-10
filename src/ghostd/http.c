@@ -7,6 +7,7 @@
  *   GET /api/log?after=N          bus transaction log entries after sequence N
  *   GET /api/parts                catalogue of part types
  *   GET|POST /api/set?part=&key=&value=   change an input (button, slider, fault)
+ *   GET|POST /api/setmany?part=&k1=v1&k2=v2   change several inputs at once (the phone)
  *
  * It listens inside the QNX target. The host only reaches it through a
  * loopback port forward unless the user chooses otherwise.
@@ -171,6 +172,27 @@ static void handle(int fd)
             int rc = gb_part_set(g_board, part, key, v);
             gbd_unlock();
             if (rc) respond_text(fd, 400, "unknown part or key, or the part is unplugged\n");
+            else respond_text(fd, 200, "ok\n");
+        }
+    } else if (!strcmp(target, "/api/setmany")) {
+        /* Several numeric inputs of one part in one request, applied under
+         * one lock: the phone page sends its whole pose ten times a second. */
+        char part[40];
+        if (query_get(query, "part", part, sizeof part)) {
+            respond_text(fd, 400, "need part\n");
+        } else {
+            int bad = 0, n = 0;
+            gbd_lock();
+            for (char *save = NULL, *kv = strtok_r(query, "&", &save); kv; kv = strtok_r(NULL, "&", &save)) {
+                char *eq = strchr(kv, '=');
+                if (!eq || !strncmp(kv, "part=", 5)) continue;
+                *eq = 0;
+                if (!strcmp(kv, "fault")) { bad++; continue; }     /* faults go through /api/set */
+                if (gb_part_set(g_board, part, kv, strtod(eq + 1, NULL))) bad++;
+                else n++;
+            }
+            gbd_unlock();
+            if (bad || !n) respond_text(fd, 400, "unknown part or key, or the part is unplugged\n");
             else respond_text(fd, 200, "ok\n");
         }
     } else {

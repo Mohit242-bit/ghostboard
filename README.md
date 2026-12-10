@@ -14,7 +14,7 @@ GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the 
 - **It found 7 defects in QNX's own sample code**, each reproduced on QNX 8.0. Five have a fix ([findings.md](docs/findings.md), [`docs/upstream/`](docs/upstream)).
 - **When a driver crashes, QNX's SLM restarts it**, and the programs carry on.
 
-> Category: **Low-level Software**. Target: QNX SDP 8.0, QEMU x86_64 (`mkqnximage`), toolchain `qcc -Vgcc_ntox86_64`. Built with AI assistance (Claude); see [How this was built](#how-this-was-built).
+> Category: **Low-level Software**. Target: QNX SDP 8.0, QEMU x86_64 (`mkqnximage`), toolchain `qcc -Vgcc_ntox86_64`.
 
 ## For judges
 
@@ -124,9 +124,9 @@ tests/chaos/campaign.py         # fault-injection campaign on the QNX target
 - The Python versions of the samples are not covered. QNX's Trilobot library maps GPIO registers directly and bypasses the driver, so it does not run unmodified.
 - See [docs/findings.md](docs/findings.md) for things the simulation showed about the samples.
 
-## How this was built
+## Third-party code
 
-Written by Mohit Rawat with heavy AI assistance (Claude). QNX SDK files are not included; `sys/rpi_gpio.h` is fetched from QNX's repository at build time.
+QNX SDK files are not included; `sys/rpi_gpio.h` and QNX's sample programs are fetched from QNX's repository at build time. See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Licence
 

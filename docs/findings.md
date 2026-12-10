@@ -50,7 +50,7 @@ QNX is writing three more samples: a PCA9685 servo controller ([pull request #1]
 
 **N. Steps backwards past the start use the wrong coils.** `update_coils()` picks the coil pair from `current_microstep / microsteps`. Adafruit's Python has `//`, which rounds down; C's `/` rounds toward zero. The two differ for every negative position that is not a whole step. So stepping backwards from the start in DOUBLE, INTERLEAVE or MICROSTEP style energizes the coils of the mirror-image position. On the virtual stepper, 8 interleaved half steps backwards lurched forwards 4 times, and once flipped the field by half a turn, where a real motor stalls or skips. 4 DOUBLE steps backwards stepped forwards first, then ended a full step short (-2.5 steps instead of -3.5). QNX's own stepper program is not affected, because it steps forwards first and never goes below its start position. The fix rounds down explicitly.
 
-These samples are not merged yet, so the fixes can land before anyone copies the code.
+These samples are not merged yet, so the fixes can land before anyone copies the code. H to L are sent to QNX as a [review comment on pull request #1](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/1#issuecomment-7595024214), and M and N as [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9).
 
 The findings below come from the models and still need checking on real hardware.
 

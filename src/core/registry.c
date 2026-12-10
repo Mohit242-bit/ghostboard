@@ -8,14 +8,14 @@
 
 #include <string.h>
 
-extern const gb_part_ops_t gb_part_led, gb_part_rgbled, gb_part_button, gb_part_pir, gb_part_seg7, gb_part_seg7x4,
+extern const gb_part_ops_t gb_part_led, gb_part_rgbled, gb_part_relay, gb_part_button, gb_part_pir, gb_part_seg7, gb_part_seg7x4,
     gb_part_keypad, gb_part_rotary, gb_part_hcsr04, gb_part_servo, gb_part_drv8833;
 extern const gb_part_ops_t gb_part_bh1750, gb_part_sht3x, gb_part_pcf8591, gb_part_lcd1602, gb_part_sn3218;
 extern const gb_part_ops_t gb_part_max7219, gb_part_mcp3008, gb_part_ws281x;
 extern const gb_part_ops_t gb_part_bno055, gb_part_icm20948, gb_part_rover, gb_part_chip;
 
 static const gb_part_ops_t *const all_parts[] = {
-    &gb_part_led, &gb_part_rgbled, &gb_part_button, &gb_part_pir, &gb_part_seg7, &gb_part_seg7x4,
+    &gb_part_led, &gb_part_rgbled, &gb_part_relay, &gb_part_button, &gb_part_pir, &gb_part_seg7, &gb_part_seg7x4,
     &gb_part_keypad, &gb_part_rotary, &gb_part_hcsr04, &gb_part_servo, &gb_part_drv8833,
     &gb_part_bh1750, &gb_part_sht3x, &gb_part_pcf8591, &gb_part_lcd1602, &gb_part_sn3218,
     &gb_part_max7219, &gb_part_mcp3008, &gb_part_ws281x,

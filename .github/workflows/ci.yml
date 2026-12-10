@@ -1,0 +1,22 @@
+# Host-side checks. They need no QNX licence: the part models, the fault
+# engine and the campaign's grading are portable C and Python. The QNX-side
+# results (docs/conformance.md, docs/robustness.md) are generated on a QNX
+# 8.0 target with tests/conformance/run.py and tests/chaos/campaign.py.
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (gcc, AddressSanitizer + UBSan)
+        run: make test
+      - name: Campaign grading self-test
+        run: python3 tests/chaos/campaign.py --self-test
+      - name: Fuzz every part model and the fault engine for 60 s (clang libFuzzer)
+        run: make fuzz FUZZ_SECONDS=60

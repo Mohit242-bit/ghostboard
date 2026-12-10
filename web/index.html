@@ -117,6 +117,8 @@ const R = {
     b.led.style.background = k > 0 ? `rgba(${c},${.35 + .65 * k})` : ""; b.led.style.boxShadow = k > 0 ? `0 0 ${8 + 22 * k}px rgba(${c},.9)` : ""; },
   rgbled(p, b) { if (!b.led) b.append(b.led = el("div", "led")); const c = `rgb(${p.s.r * 255},${p.s.g * 255},${p.s.b * 255})`, on = p.s.r | p.s.g | p.s.b;
     b.led.style.background = on ? c : ""; b.led.style.boxShadow = on ? `0 0 24px ${c}` : ""; },
+  relay(p, b) { if (!b.c) { b.append(b.c = el("div", "big"), b.n = el("div", "meta")); }
+    b.c.textContent = p.s.on ? `${p.s.load} ON` : `${p.s.load} off`; b.c.style.color = p.s.on ? "var(--bad)" : "var(--mute)"; b.n.textContent = `${p.s.activations} activation${p.s.activations === 1 ? "" : "s"}`; },
   button(p, b) { if (!b.k) { b.append(b.k = el("button", "key", "press")); b.k.style.minWidth = "90px";
       b.k.onpointerdown = () => send(p.name, "pressed", 1); b.k.onpointerup = b.k.onpointerleave = () => send(p.name, "pressed", 0); }
     b.k.classList.toggle("down", p.s.pressed); },

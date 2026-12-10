@@ -6,7 +6,7 @@ GhostBoard is Apache-2.0. This file records everything it depends on or learned 
 
 | What | Source | Licence | Used for |
 |---|---|---|---|
-| QNX hardware-component-samples (pinned commit) | gitlab.com/qnx/projects/hardware-component-samples | Apache-2.0 | The conformance suite: the sample programs and their client libraries |
+| QNX Raspberry-Pi-Hardware-Component-Samples (pinned commit fb1f9df) | github.com/qnx/Raspberry-Pi-Hardware-Component-Samples | Apache-2.0 | The conformance suite: the sample programs and their client libraries |
 | `sys/rpi_gpio.h` (inside the samples repo) | same | QNX licence notice (free for evaluation and non-commercial use) | The GPIO message protocol |
 | QNX SDP 8.0 headers and libraries | QNX Everywhere | QNX non-commercial licence | Building the QNX binaries |
 

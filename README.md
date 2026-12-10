@@ -1,12 +1,44 @@
 # GhostBoard
 
-**The hardware-emulation layer for QNX 8.0. Every QNX hardware tutorial, with zero hardware.**
+[![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml)
+[![QNX samples: 28 of 28](https://img.shields.io/badge/QNX%20samples-28%20of%2028%20unmodified-0a7d6e)](docs/conformance.md)
+[![Defects found in QNX samples: 7](https://img.shields.io/badge/defects%20found%20in%20QNX%20samples-7%2C%20with%20fixes-c62828)](docs/findings.md)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![QNX SDP 8.0](https://img.shields.io/badge/QNX%20SDP-8.0-0a7d6e)](#quick-start)
 
-GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the same device paths, with the same messages, as the real drivers on the QNX Raspberry Pi images. An application written for a real board runs against GhostBoard in QEMU without being changed.
+**Virtual Raspberry Pi hardware for QNX 8.0. Run every one of QNX's hardware samples with no board. Then break the hardware on purpose and see what the code does.**
 
-**27 of 27 official QNX hardware sample programs run unmodified.** See [docs/conformance.md](docs/conformance.md).
+GhostBoard is a set of virtual hardware drivers for QNX 8.0. They answer on the same device paths, with the same messages, as the real drivers on the QNX Raspberry Pi images. A program written for a real board runs against GhostBoard in QEMU without being changed. A browser bench shows the parts, and fault injection breaks them.
 
-> Status: work in progress for the QNX Global Hackathon (Developer Tooling / Low-level Software). Built with AI assistance (Claude); see "How this was built".
+- **All 28 of QNX's official hardware sample programs run unmodified**: GPIO, I2C and SPI, from an LED to an LCD, two IMUs and a WS281x strip. Each is checked automatically, by what it printed and by what the virtual parts did ([conformance.md](docs/conformance.md)).
+- **It found 7 defects in QNX's own sample code**, each reproduced on QNX 8.0. Five have a fix ([findings.md](docs/findings.md), [`docs/upstream/`](docs/upstream)).
+- **When a driver crashes, QNX's SLM restarts it**, and the programs carry on.
+
+> Category: **Low-level Software**. Target: QNX SDP 8.0, QEMU x86_64 (`mkqnximage`), toolchain `qcc -Vgcc_ntox86_64`. Built with AI assistance (Claude); see [How this was built](#how-this-was-built).
+
+## For judges
+
+| Criterion | Where to look |
+|---|---|
+| **Technological implementation** | Three QNX processes replace the hardware: a resource manager speaking the `rpi_gpio` `_IO_MSG` protocol ([`io_msg`](src/ghostd/gpio.c#L78), [`resmgr_attach`](src/ghostd/gpio.c#L171)), with edges delivered as pulses ([`MsgDeliverEvent`](src/ghostd/gpio.c#L48)), and DDK I2C and SPI drivers ([`i2c_master_getfuncs`](src/i2c-ghost/i2c_ghost.c#L155), [`spi_init`](src/spi-ghost/spi_ghost.c#L107)). They forward each transfer by native message passing ([`MsgReceive`](src/ghostd/ipc.c#L30)) and reconnect when the server restarts ([`reconnect`](src/i2c-ghost/i2c_ghost.c#L76)). SLM supervises all three ([`slm_config`](tools/ghost#L112)). There are 23 part types at register level, written from datasheets. Tests: 228 host unit checks under ASan/UBSan, libFuzzer, and 28 sample programs plus 6 feature tests run on QNX 8.0. |
+| **Design** | One command per step ([Quick start](#quick-start)). The bench is served from QNX itself: parts light up, sliders set sensor values, a fault menu breaks any part, and the log explains every bus transfer in words. A [codelab](docs/codelab/ghostboard-no-hardware.md) takes a newcomer from clone to "break the hardware". |
+| **Potential impact** | QNX teaches embedded development to students through QNX Everywhere, but every hardware sample needs a Raspberry Pi and parts. Every lab and CI pipeline needs hardware too. GhostBoard removes both requirements. Its [fault injection](docs/faults.md) is the testing ISO 26262 asks for in the automotive market QNX serves, which normally means a lab and broken parts. |
+| **Innovation** | It works because on QNX a driver is just a process: on Linux the same needs kernel modules. GhostBoard turns that into a finding machine. Crashing its own drivers found two lock and descriptor bugs in QNX's I2C/SPI client libraries. A [graded fault campaign](docs/robustness.md) found silent data corruption and hangs in the samples. A 40 ms button tap latches the relay sample's electromagnet on. |
+| **Evidence** | Generated on the target: [conformance.md](docs/conformance.md), [robustness.md](docs/robustness.md). Reproducer: [`tests/target/i2c_lock_repro.c`](tests/target/i2c_lock_repro.c). Fixes: [`docs/upstream/`](docs/upstream). |
+
+### What it found in QNX's samples
+
+| | Sample | Defect | Fix |
+|---|---|---|---|
+| A | I2C/SPI client libraries | a mutex stays locked after `open()` fails while a driver restarts, so other threads freeze | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) |
+| B | I2C/SPI client libraries | a dead descriptor is never released after a driver restart | [0001](docs/upstream/0001-rpi-i2c-spi-unlock-on-error.patch) |
+| C | `temp-humidity-sht3x` | never checks the sensor's CRC, so a corrupted reading prints as valid | [0002](docs/upstream/0002-sht3x-check-crc.patch) |
+| D | `light-sensor-bh1750`, `pcf8591-10kpot` | exit on their first failed read | described |
+| E | `mcp3008-joystick` | a missing chip reads as a valid stick position | [0003](docs/upstream/0003-mcp3008-check-null-bit.patch) |
+| F | `ultrasonic` | blocks for an echo with no timeout, so one lost echo hangs it | described |
+| G | `eletromagnet-relay` | a tap under 100 ms leaves the 12 V magnet energized | [0004](docs/upstream/0004-relay-follow-button.patch) |
+
+These are findings in sample code, not in the QNX OS.
 
 ## Why it works
 
@@ -22,7 +54,7 @@ On QNX a driver is a normal process that answers messages. An application cannot
  browser ── HTTP ──► ghostd ◄── MsgSend ── i2c-ghost  ◄── devctl ── your app
  (the bench)          │  ▲ ◄── MsgSend ── spi-ghost  ◄── devctl ── your app
                       │  └──── _IO_MSG on /dev/gpio/msg ◄────────── your app
-                      └─ part models: 21 built in + any .chip file
+                      └─ part models: 22 built in + any .chip file
 ```
 
 ## What is in it
@@ -30,13 +62,12 @@ On QNX a driver is a normal process that answers messages. An application cannot
 - **`ghostd`**: the board model, the GPIO resource manager (levels, pulls, edge events as pulses, PWM), and the bench web page.
 - **`i2c-ghost`**: an I2C controller driver built on the QNX DDK I2C framework (`libi2c-master`).
 - **`spi-ghost`**: an SPI controller driver built on the QNX DDK SPI framework (`libio-spi`).
-- **22 part types** at register level (21 chips and components, plus the declarative `chip`): LED, RGB LED, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
+- **23 part types** at register level (22 chips and components, plus the declarative `chip`): LED, RGB LED, relay, button, PIR, 7-segment (single and 4-digit), keypad, rotary encoder, HC-SR04, servo, DRV8833, BH1750, SHT3x, PCF8591, LCD1602, SN3218, BNO055, ICM-20948, MAX7219, MCP3008, WS281x.
 - **The bench**: a web page served from the QNX target. Parts light up, sliders set sensor values, a log explains each bus transfer in words.
 - **The Rover**: a virtual two-wheel robot in an arena, wired to the motor, sonar and IMU parts. `examples/rover` is a QNX control program that drives it using only QNX's client libraries.
 - **Chips from text files**: a register-mapped I2C chip is a ten-line `.chip` file, not C code. See [docs/adding-a-chip.md](docs/adding-a-chip.md).
 - **Hardware tests as scripts**: `tests/conformance/scenario.py scenarios/*.scn` runs a test like "press the button, expect the LED on within 2 s" against a program on QNX. See `scenarios/`.
 - **Crash recovery under SLM**: GhostBoard runs under QNX's System Launch and Monitor. Kill a driver with `tools/ghost crash i2c-ghost` and SLM restarts it; the I2C and SPI drivers reconnect to a restarted `ghostd` by themselves. A program built on the patched client library recovers on its next read (see `crash-recovery` in [docs/conformance.md](docs/conformance.md)).
-- **Two bugs found in QNX's sample client libraries** by crashing the virtual drivers, with a reproducer and a fix: see [docs/findings.md](docs/findings.md).
 - **Fault injection**: break any part on purpose while the program runs unmodified on QNX. The faults are a loose wire (NACKs), a flipped bit, a stuck sensor, input glitches, or the part unplugged. `tests/chaos/campaign.py` runs each program against each fault and grades the result, from *tolerated* down to *silent corruption*. That is the fault-injection testing that safety standards such as ISO 26262 ask for, with no lab. See [docs/faults.md](docs/faults.md) and the generated [docs/robustness.md](docs/robustness.md).
 
 ## Quick start
@@ -63,6 +94,7 @@ Open `http://127.0.0.1:8080/` to see the bench.
 ```bash
 make test                       # host unit tests, plain gcc with ASan/UBSan, no QNX needed
 make fuzz                       # libFuzzer with ASan/UBSan over every part model (needs clang)
+python3 tests/chaos/campaign.py --self-test   # the campaign's grading, no target needed
 tests/conformance/run.py        # official samples on the QNX target
 tests/chaos/campaign.py         # fault-injection campaign on the QNX target
 ```

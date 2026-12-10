@@ -447,6 +447,25 @@ static void test_declarative_chips(void)
     gb_board_free(e);
 }
 
+static void test_relay(void)
+{
+    g_test = "relay";
+    gb_board_t *b = board("relay name=r pin=17 load=magnet\nrelay name=lo pin=18 active=low\n");
+    CHECK(has(json_of(b, "r"), "\"on\":false"));
+    gb_app_set_func(b, 17, GB_FUNC_OUT);
+    gb_app_write(b, 17, 1);
+    CHECK(has(json_of(b, "r"), "\"on\":true,\"activations\":1"));
+    gb_app_write(b, 17, 0);
+    gb_app_write(b, 17, 1);
+    CHECK(has(json_of(b, "r"), "\"activations\":2"));
+    /* A low-triggered module is energized by a low output. */
+    gb_app_set_func(b, 18, GB_FUNC_OUT);
+    gb_app_write(b, 18, 1);
+    gb_app_write(b, 18, 0);
+    CHECK(has(json_of(b, "lo"), "\"on\":true"));
+    gb_board_free(b);
+}
+
 static unsigned popcount8(unsigned v) { unsigned n = 0; for (; v; v &= v - 1) n++; return n; }
 
 static unsigned bh1750_read(gb_board_t *b)
@@ -550,7 +569,7 @@ int main(void)
         test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
-        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips, test_faults,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips, test_faults, test_relay,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();
     printf("%d checks, %d failed\n", g_checks, g_failed);

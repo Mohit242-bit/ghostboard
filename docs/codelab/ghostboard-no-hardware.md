@@ -14,7 +14,7 @@ feedback_link: https://github.com/qnx/codelabs/issues
 ## Overview
 Duration: 3:00
 
-The QNX hardware samples (`hardware-component-samples`) blink LEDs, read sensors and drive displays on a Raspberry Pi. If you do not own a Pi, a breadboard and a handful of parts, you cannot try them.
+QNX's hardware samples ([Raspberry-Pi-Hardware-Component-Samples](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples)) blink LEDs, read sensors and drive displays on a Raspberry Pi. If you do not own a Pi, a breadboard and a handful of parts, you cannot try them.
 
 In this codelab you run those same sample programs, unmodified, on QNX 8.0 in QEMU. **GhostBoard** supplies virtual hardware: three small drivers that answer on the same device paths as the real Raspberry Pi drivers (`/dev/gpio/msg`, `/dev/i2c1`, `/dev/io-spi/spi0/dev0`), and a web page that shows the parts.
 

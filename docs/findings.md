@@ -26,6 +26,12 @@ GhostBoard injected faults into the virtual parts while the official samples ran
 
 **F. `ultrasonic` hangs forever after one lost echo.** The sample sends a trigger, then blocks in `MsgReceivePulse()` until the echo edges arrive, with no timeout. When the sensor is unplugged, no echo comes. The program then waits forever, and it does not resume when the sensor is plugged back in, because only the echo handler sends the next trigger. On QNX the standard remedy is a kernel timeout on the blocking call: `TimerTimeout()` with `_NTO_TIMEOUT_RECEIVE`, then send the trigger again. GhostBoard's rover example (`examples/rover`) handles a missing echo this way: it stops the motors, keeps trying, and drives on when the echo returns. Noise on the echo line (the `glitch` fault) has a second effect. The program prints false distances, such as `3.30 cm` for a true 120 cm, and it showed no correct distance in the 6 s after the noise stopped.
 
+## Confirmed on QNX 8.0: a short tap latches the electromagnet on
+
+**G. `eletromagnet-relay` can leave a 12 V electromagnet energized after the button is released.** The sample's README says the magnet is energized while the button is pressed and turns off when it is released. The code instead toggles the relay on every button edge, and ignores edges that come within 100 ms of the last accepted one, as debounce. A tap shorter than 100 ms is therefore seen as a press without a release. The magnet switches on and stays on until the next press. Reproduced under GhostBoard with a 40 ms tap (`eletromagnet-relay` in [conformance.md](conformance.md)).
+
+The fix ([`upstream/0004-relay-follow-button.patch`](upstream/0004-relay-follow-button.patch), built as `eletromagnet-relay-fixed`) reads the button level after each edge and sets the relay to match. It is then correct after contact bounce too, because the last edge always reads the final level. With the fix, the magnet is off after 400, 40 and 15 ms presses (`relay-fixed`). For a sample that switches a load able to hold steel, "off when released" is the safe behaviour.
+
 The findings below come from the models and still need checking on real hardware.
 
 ## 1. `imu-icm20948`: printed values look twice too large

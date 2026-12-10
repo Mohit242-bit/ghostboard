@@ -1,6 +1,6 @@
 /*
- * GPIO parts: LED, RGB LED, button, PIR sensor, 7-segment displays, keypad,
- * rotary encoder, HC-SR04 ultrasonic ranger, servo, DRV8833 motor driver.
+ * GPIO parts: LED, RGB LED, relay, button, PIR sensor, 7-segment displays,
+ * keypad, rotary encoder, HC-SR04 ultrasonic ranger, servo, DRV8833 motor driver.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -70,6 +70,58 @@ static void rgb_json(gb_part_t *p, gb_buf_t *o)
 const gb_part_ops_t gb_part_rgbled = {
     .type = "rgbled", .summary = "Four-wire RGB LED on three GPIO pins",
     .init = rgb_init, .pin_change = touch_pin, .json = rgb_json,
+};
+
+/* ------------------------------------------------------------------- relay */
+
+/* A relay module switching a load (an electromagnet, a lamp). Energized when
+ * the program drives the pin to the active level (high by default). Counts
+ * how often it switched on, so a test can tell a latch from a momentary press. */
+typedef struct { int inverted; int on; unsigned activations; } relay_t;
+
+static int relay_level(gb_part_t *p)
+{
+    relay_t *s = p->state;
+    const gb_pin_t *pin = gb_pin(p->board, p->pins[0]);
+    if (pin->func != GB_FUNC_OUT) return 0;            /* an input pin does not drive the coil */
+    return gb_part_pin_out(p, 0) ^ s->inverted;
+}
+
+static int relay_init(gb_part_t *p)
+{
+    relay_t *s = p->state = calloc(1, sizeof *s);
+    if (!s || gb_part_add_pin(p, "pin") < 0) return -1;
+    s->inverted = active_low(p, 0);
+    return 0;
+}
+
+static void relay_pin(gb_part_t *p, int idx, int level)
+{
+    (void)idx; (void)level;
+    relay_t *s = p->state;
+    int on = relay_level(p);
+    if (on && !s->on) s->activations++;
+    if (on != s->on) gb_log(p->board, "%s: %s %s", p->name, on ? "energized," : "released,", gb_cfg(p, "load", "load"));
+    s->on = on;
+    gb_touch(p->board);
+}
+
+static int relay_set(gb_part_t *p, const char *key, double v)
+{
+    (void)p; (void)v;
+    return strcmp(key, "replug") ? -1 : 0;
+}
+
+static void relay_json(gb_part_t *p, gb_buf_t *o)
+{
+    relay_t *s = p->state;
+    gb_buf_printf(o, "\"on\":%s,\"activations\":%u,\"load\":", s->on ? "true" : "false", s->activations);
+    gb_buf_json_str(o, gb_cfg(p, "load", "load"));
+}
+
+const gb_part_ops_t gb_part_relay = {
+    .type = "relay", .summary = "Relay module switching a load (active=low for low-triggered modules)",
+    .init = relay_init, .pin_change = relay_pin, .set = relay_set, .json = relay_json,
 };
 
 /* ------------------------------------------------------------------ button */

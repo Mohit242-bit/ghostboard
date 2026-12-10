@@ -4,7 +4,8 @@ summary: Blink an LED, press a button, read a sensor, then break it on purpose, 
 categories: Getting Started, Camera & Sensors
 tags: beginner
 platforms: QEMU
-published: 2026-11-29
+published: 2026-12-10
+featured: false
 status: published
 authors: Mohit Rawat
 feedback_link: https://github.com/qnx/codelabs/issues
@@ -22,12 +23,14 @@ In this codelab you run those same sample programs, unmodified, on QNX 8.0 in QE
 - Blink a virtual LED with QNX's `led-blink` sample
 - Press a virtual button and watch the program react
 - Read a virtual light sensor over I2C and change what it sees
-- Unplug the sensor and see how a program copes
+- Break the hardware on purpose: unplug a sensor, inject electrical noise
+- Kill a driver process and watch QNX restart it
 - Write a short hardware test as a text file
 
 ### What you will learn
 - Why a QNX driver is just a process, and why that makes virtual hardware simple
 - How a program reaches GPIO and I2C through a path in `/dev`
+- How QNX's System Launch and Monitor (SLM) restarts a driver that dies
 
 ### What you'll need
 - A QNX Everywhere license for SDP 8.0 ([get one](https://www.qnx.com/products/everywhere/))
@@ -146,6 +149,29 @@ tools/ghost fault climate bitflip 0.3
 About one reading in three now has one bit flipped. Watch the output. Now and then a wrong temperature appears, printed as if it were real. The bench log marks each damaged reading, and says `CHECKSUM WRONG`. The SHT3x sends a CRC with each value, and this sample never checks it. Stop the program with Ctrl+C. Then run `temp-humidity-sht3x-crc`, which is the same sample with the check added, and the damaged readings are discarded.
 
 To run every sample against every fault and get a graded report, use `tests/chaos/campaign.py`.
+
+## Crash a driver
+Duration: 4:00
+
+On QNX a driver runs as a process, outside the kernel. If it dies, the rest of the system keeps running, and a supervisor can start it again. GhostBoard runs its three drivers under QNX's **System Launch and Monitor** (`slm`), configured to restart any of them that exits.
+
+Start a temperature sensor and a program that reads it once a second:
+
+```bash
+tools/ghost start chip-mcp9808
+tools/ghost tty /data/ghostboard/samples/mcp9808
+```
+
+In another terminal, kill the I2C driver the hard way:
+
+```bash
+tools/ghost crash i2c-ghost
+```
+
+The program's next read fails, and it prints `mcp9808: read failed`, along with `Bad file descriptor` messages from the I2C library: its connection was to the process that just died. SLM starts a new `i2c-ghost` within about a second. The program closes the bus, opens it again on its next read, and goes back to printing `25.0000 C`. Nothing else on the system noticed.
+
+Positive
+: `mcp9808` is a small example in the GhostBoard repository (`examples/chip-demo`). It calls `smbus_cleanup()` after a failed read, so the next read opens the bus again. It is built against a copy of QNX's I2C client library with a fix that lets it reopen the bus after a driver restart.
 
 ## Write a hardware test
 Duration: 5:00

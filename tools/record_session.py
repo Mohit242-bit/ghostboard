@@ -17,6 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -40,6 +41,7 @@ class Recorder:
         self.log_after = 0
         self.procs = []
         self.mark = 0
+        self.check = None       # (line, time) -> note for a printed line that is wrong, or None
         self.lock = threading.Lock()
 
     def now(self):
@@ -147,6 +149,17 @@ class Recorder:
             time.sleep(0.05)
         raise RuntimeError("timed out waiting for %r" % text)
 
+    def wait_line(self, pred, timeout=10.0):
+        """Wait until the running program prints a line for which pred is true."""
+        end = time.time() + timeout
+        while time.time() < end:
+            with self.lock:
+                for line in "".join(o["text"] for o in self.out[self.mark:]).split("\n"):
+                    if pred(line):
+                        return line
+            time.sleep(0.05)
+        raise RuntimeError("timed out waiting for a matching line")
+
     def wait_exit(self, program, timeout=15.0):
         for name, p in self.procs:
             if name == program:
@@ -175,6 +188,25 @@ class Recorder:
             "duration": self.now(),
             "frames": self.frames, "log": self.log, "out": self.out, "captions": self.captions,
         }
+        if self.check:
+            # One entry per printed line, so a wrong one can carry a note for the replay.
+            lines = []
+            for o in self.out:
+                if o.get("cmd"):
+                    lines.append(o)
+                    continue
+                pieces = o["text"].split("\n")
+                if o["text"].endswith("\n"):
+                    pieces.pop()            # the empty piece after the last newline
+                for line in pieces:
+                    e = {"t": o["t"], "text": line + "\n"}
+                    note = self.check(line, o["t"])
+                    if note:
+                        e["note"] = note
+                    lines.append(e)
+                if not o["text"].endswith("\n") and lines:
+                    lines[-1]["text"] = lines[-1]["text"][:-1]
+            rec["out"] = [e for e in lines if e["text"] or e.get("cmd")]
         os.makedirs(OUT, exist_ok=True)
         with open(os.path.join(OUT, self.name + ".json"), "w") as f:
             json.dump(rec, f, separators=(",", ":"))
@@ -190,10 +222,11 @@ def scene_button():
     r.caption("QNX's own led-button sample, unmodified, on QNX 8.0. No Raspberry Pi.")
     r.run("led-button")
     time.sleep(2)
-    for i in range(3):
-        r.caption("Press %d: the edge reaches the program as a pulse, and it toggles the LED." % (i + 1))
-        setv("btn1", "click", 150)
-        time.sleep(1.6)
+    for i, hold in enumerate((900, 400, 900)):
+        r.caption("Press %d: each edge reaches the program as a pulse, and the LED is on while the button is held."
+                  % (i + 1))
+        setv("btn1", "click", hold)
+        time.sleep(1.8)
     return r
 
 
@@ -212,10 +245,23 @@ def scene_sht3x():
     r.caption("Now inject noise: one bit flipped in half of the readings.")
     setv("climate", "fault_seed", 7)
     setv("climate", "fault_rate", 0.5)
+
+    fault_t = [1e9]
+
+    def wrong(line, t):
+        """Only readings printed while the fault is on are checked: the sensor is at 30 °C, 45 %."""
+        m = re.search(r"Temp: ([-\d.]+).C, Humidity: ([-\d.]+)%", line)
+        if t >= fault_t[0] and m and (abs(float(m.group(1)) - 30.0) > 0.005 or abs(float(m.group(2)) - 45.0) > 0.05):
+            return "wrong: the sensor is at 30.00 °C, 45 %"
+        return None
+    r.check = wrong
     r.shell("tools/ghost fault climate bitflip 0.5", "fault", "climate", "bitflip", "0.5")
-    time.sleep(6)
+    fault_t[0] = r.now()
+    with r.lock:
+        r.mark = len(r.out)
+    r.wait_line(lambda l: wrong(l, 1e9) is not None and "Temp: 30.00" not in l, timeout=12)
     r.caption("Wrong temperatures, printed as valid. The sensor sends a CRC; the sample never checks it.")
-    time.sleep(3)
+    time.sleep(6)
     r.stop_program("temp-humidity-sht3x")
     r.caption("The same sample with a 12-line CRC check (patch 0002, sent to QNX as PR #4):")
     r.run("temp-humidity-sht3x-crc")
@@ -238,7 +284,7 @@ def scene_crash():
     r.caption("Kill the I2C driver the hard way.")
     r.shell("tools/ghost crash i2c-ghost", "crash", "i2c-ghost")
     time.sleep(2.5)
-    r.caption("SLM started a new driver within a second. The program reopened the bus and goes on.")
+    r.caption("SLM started a new driver. The program reopened the bus and goes on.")
     setv("temp", "temp", 31.5)
     time.sleep(4)
     return r

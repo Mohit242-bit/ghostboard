@@ -1,0 +1,43 @@
+# Voice-over for the demo video, one block per segment of tools/video/build.sh.
+# "== <segment>" starts a block; its lines are said from 0.4 s into that segment
+# until the next block starts. Q-N-X is written the way it is said; the YouTube
+# captions made by tools/video/subs.py spell it QNX.
+
+== title
+Every Q-N-X hardware tutorial starts with a Raspberry Pi, a breadboard and a bag of parts. Many students don't have them. GhostBoard replaces them with software.
+
+== how
+On Q-N-X, a driver is just a process. GhostBoard's drivers look exactly like the real ones, so the program can't tell.
+
+== button
+Here is Q-N-X's own button sample, unmodified, on Q-N-X eight. Press the virtual button, and the virtual LED lights.
+
+== conformance
+All twenty-eight of Q-N-X's hardware samples run like this, and each one is checked automatically.
+
+== faults
+Then we break the hardware on purpose.
+
+== sht3x-noise
+This sample reads a temperature sensor. We add electrical noise: one flipped bit. It prints eight degrees in a thirty-degree room, as if it were real. The sensor sends a checksum, but the sample never checks it. With a twelve-line fix, every damaged reading is caught.
+
+== unreleased
+It even runs samples Q-N-X hasn't released yet.
+
+== motor-reverse
+Ask the motor for a gentle ten percent in reverse, and it runs at ninety. Ask for full reverse, and it stops. A minus sign was lost porting the code from Python.
+
+== stepper-backwards
+Step the stepper backwards, and it lurches forwards on the way: C rounds toward zero, where Python rounds down. With the fix, it runs smoothly.
+
+== findings
+In all, GhostBoard found fourteen defects in Q-N-X's sample code, seven of them before release. The fixes are sent to Q-N-X.
+
+== crash
+Drivers can fail too. Kill the I2C driver, and Q-N-X's launch and monitor service starts a new one. The program carries on.
+
+== rover
+And a Q-N-X program can drive a robot that doesn't exist. Unplug its sonar, and the robot stops, then drives on when the echo returns.
+
+== end
+GhostBoard: open source, free, and no soldering iron required.

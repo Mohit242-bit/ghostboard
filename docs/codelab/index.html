@@ -36,6 +36,7 @@
       <google-codelab-step label="Overview" duration="3">
         <p><strong>Source code on GitHub: </strong><a href="https://github.com/Mohit242-bit/ghostboard" target="_blank">github.com/Mohit242-bit/ghostboard</a></p>
 <p>This codelab teaches one task: testing QNX hardware code when you have no hardware.</p>
+<iframe class="youtube-video" src="https://www.youtube.com/embed/OPfp5BLXDxw?rel=0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
 <p>By the end of this codelab, QNX&#39;s own temperature sample will have printed a temperature that is wrong, you will have fixed it in C, and your version will refuse to print it:</p>
 <pre><code>Temp: 24.50°C, Humidity: 45.00%
 SHT3X: CRC mismatch, reading discarded
@@ -330,7 +331,9 @@ tools/ghost down
 <li>Run all of QNX&#39;s hardware samples against the virtual hardware: <code>tests/conformance/run.py</code>.</li>
 <li>Add a sensor that GhostBoard does not include, from a text file like <code>chips/mcp9808.chip</code>.</li>
 <li>Try the other boards in <code>boards/</code>. Each matches one of QNX&#39;s hardware samples.</li>
+<li>Use an Android phone as the sensors: run <code>adb reverse tcp:8080 tcp:8080</code>, then open <code>http://localhost:8080/?phone</code> on the phone. Tilting it moves QNX&#39;s IMU sample, and covering the camera darkens the light sensor.</li>
 </ul>
+<p class="image-container"><img alt="A phone tilted in front of the laptop, with QNX&amp;rsquo;s IMU sample printing the new angles" src="img/de31361940643c82.gif"></p>
 
 
       </google-codelab-step>

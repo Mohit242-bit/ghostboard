@@ -1,0 +1,30 @@
+GhostBoard
+Copyright 2026 Mohit Rawat
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository contains no QNX SDK files and no QNX sample code.
+tools/fetch-third-party.sh downloads, at build time and from their own sources:
+
+  - QNX Raspberry-Pi-Hardware-Component-Samples, commit 4d3db29 (Apache-2.0),
+    github.com/qnx/Raspberry-Pi-Hardware-Component-Samples. Used by the
+    conformance tests: the sample programs and their client libraries.
+  - The same repository's adafruit-motorkit branch, commit 3d53756 (Apache-2.0),
+    to reproduce finding M as first reported.
+  - sys/rpi_gpio.h from that repository (QNX licence notice, free for
+    evaluation and non-commercial use). The GPIO message protocol.
+
+Building also needs QNX SDP 8.0 headers and libraries (QNX Everywhere,
+non-commercial licence), installed by the user.
+
+No code was copied from the following; they were used to check facts only:
+
+  - Chip datasheets (Microchip, TI, InvenSense, Bosch, TDK, Maxim, Rohm,
+    Sensirion, NXP, Hitachi): register maps and behaviour in src/parts/ and
+    chips/. The PCA9685 model follows NXP's datasheet, Rev. 4.
+  - Zephyr drivers/sensor headers for tmp112, ina219 and mpu6050 (Apache-2.0):
+    register addresses and scale factors in chips/*.chip.
+  - Adafruit's Arduino and CircuitPython motor libraries (MIT): which PCA9685
+    channel drives which TB6612 input, in src/parts/pca9685.c.
+
+No GPL or AGPL code is used, and no code from other hackathon entries.

@@ -9,7 +9,7 @@ Usage:
     tools/ghost up && tools/ghost deploy
     tests/conformance/run.py              # run everything
     tests/conformance/run.py servo lcd    # run tests whose name contains a word
-    tests/conformance/run.py --markdown docs/conformance.md
+    tests/conformance/run.py --markdown build/conformance.md
 
 SPDX-License-Identifier: Apache-2.0
 """
@@ -181,7 +181,7 @@ def t_relay():
     latched = part("relay")["on"]
     s.stop()
     # The sample ignores edges within 100 ms of the last one, so the release of
-    # a short tap is lost and the magnet stays energized. See docs/findings.md (G).
+    # a short tap is lost and the magnet stays energized. See finding G in the README.
     expect(latched is True, "expected the sample's documented-against behaviour: magnet latched on after a 40 ms tap")
     return "button edges toggle the relay; a 0.4 s press energizes then releases it, a 40 ms tap leaves it latched on (finding G)"
 
@@ -408,7 +408,7 @@ def t_icm20948():
     out_has(s, r"GYRO", 8)
     setv("imu", "gz", 10)
     # The sample assumes +/-500 dps scaling while it configures +/-250 dps, so it
-    # prints twice the true rate. See docs/findings.md.
+    # prints twice the true rate. See the README findings.
     m = out_has(s, r"GYRO: X=\s*([-\d.]+) dps, Y=\s*([-\d.]+) dps, Z=\s*(19\.\d+|20\.\d+) dps", 8)
     s.stop()
     return "WHO_AM_I, bank select, wake-up and raw accel/gyro reads (sample prints %s dps for a true 10)" % m.group(3)

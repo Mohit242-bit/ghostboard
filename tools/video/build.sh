@@ -36,20 +36,20 @@ mkdir -p "$OUT/seg"
 # and left out otherwise.
 SEGMENTS="
 replay  motor-reverse        0.6    6        -
-card    title                0      5.5      -
-card    before               0      11.5     -
-replay  qnx-proof            0.3    14.5     term=380
-card    how                  0      8.5      -
-card    conformance          0      6.5      -
+card    title                0      9        -
+card    before               0      13.5     -
+replay  qnx-proof            0.3    16.5     term=380
+card    how                  0      11       -
+card    conformance          0      7        -
 clip    phone                5.3    19       -
 card    loop                 0      8        -
 replay  sht3x-noise          6.0    19.5     term=300
-replay  crash                3.5    10       term=300
-card    unreleased           0      5.5      -
-replay  stepper-backwards    0.5    13       -
+replay  crash                3.5    14       term=300
+card    unreleased           0      6        -
+replay  stepper-backwards    0.5    16       -
 card    proof                0      16       -
-card    findings             0      9        -
-card    why                  0      30       -
+card    findings             0      6.5      -
+card    why                  0      31       -
 card    end                  0      8.5      -
 "
 PHONE_CLIP="${PHONE_CLIP:-$HOME/qnx-hackathon/phone.mp4}"

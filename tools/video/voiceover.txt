@@ -6,46 +6,46 @@
 # is in the cut.
 
 == motor-reverse
-I asked for ten percent reverse. It ran at ninety: a bug in Q-N-X's sample code, found with no hardware.
+I asked this motor for ten percent reverse. It ran at ninety. That's a bug in Q-N-X's sample code, and I found it without any motor.
 
 == before
-Normally you test this on a real board, and you can't make a wire fail on demand. GhostBoard can.
+How? Even with a real board, you can't make a wire come loose whenever you like. So we built GhostBoard, where you can.
 
 == qnx-proof
-This is Q-N-X eight, in an emulator. Our virtual hardware is three Q-N-X processes, on the Raspberry Pi's own device paths. And Q-N-X's sample runs, unmodified.
+This is real Q-N-X eight, on my laptop. Our hardware is just three programs, sitting where the Raspberry Pi's drivers would be. So Q-N-X's sample runs, with nothing changed.
 
 == how
-On Q-N-X, drivers are just processes. So we replaced the hardware, not the OS.
+That works because on Q-N-X, a driver is just a program. So we swapped the hardware, not the system.
 
 == conformance
-All thirty-one of Q-N-X's hardware samples pass, checked automatically.
+And it's not just one sample. All thirty-one of them pass.
 
 == phone
-And the hardware can even be a phone. Tilt it, and Q-N-X's motion sensor sample follows. That blinking light is Q-N-X's LED sample. Cover the camera, and the light sensor reads zero.
+You can even use a phone as the hardware. When I tilt it, Q-N-X reads the tilt. That blinking light is Q-N-X switching an L-E-D. And when I cover the camera, the light sensor goes dark.
 
 == loop
-Then we break the hardware on purpose, and watch what the code does.
+Now the fun part: fake hardware is hardware we can break on purpose.
 
 == sht3x-noise
-One flipped bit on the wire, and Q-N-X's sample prints eight degrees in a thirty-degree room. The sensor sends a checksum. The sample never checks it. Twelve lines fix it.
+So we flip one bit on the wire. Suddenly the sample says eight degrees, in a thirty-degree room. The sensor sends a checksum to catch this, but the sample never looks. Twelve lines fix that.
 
 == crash
-Kill the I2C driver, and Q-N-X restarts it. Testing this found two bugs in the samples' I2C library.
+And if a driver crashes? We kill one, and Q-N-X brings it back. That showed us two more bugs, in the samples' I2C library.
 
 == unreleased
-We even tested Q-N-X's motor samples before release.
+Then we tested samples Q-N-X hadn't even released yet.
 
 == stepper-backwards
-Step this motor back, and it lurches forward first: one character, lost porting from Python to C. And the throttle bug? Same library.
+This motor should step backwards, but it jumps forward first. One small thing got lost moving the code from Python to C. Same library as that first bug.
 
 == proof
-We sent every fix to Q-N-X: six pull requests, three issues. Their engineer replied: thanks for the review. And the motor library shipped with the throttle line fixed.
+So we sent Q-N-X six pull requests and three issues. Their engineer replied: thanks for the review. And in the library they merged, that throttle line is fixed.
 
 == findings
-Fourteen defects in Q-N-X's sample code, seven of them found before release.
+Altogether, that's fourteen defects, seven of them caught before release.
 
 == why
-Why does this matter? In cars, the software is written before the hardware exists. With GhostBoard, teams test on real Q-N-X from day one, and rehearse the failures safety standards ask for, without breaking anything. Q-N-X can check every sample before it ships. And anyone can learn Q-N-X hardware, with no board to buy.
+So why does this matter? Think of a car. Its software is written long before its hardware is ready. With GhostBoard, teams test on real Q-N-X from day one, and practise the failures safety standards ask for, without breaking anything. Q-N-X can check samples before they ship. And students can learn with no board at all.
 
 == end
-GhostBoard. Test Q-N-X hardware code before the hardware exists. Then break it, on purpose.
+That's GhostBoard. Test your code before the hardware exists. Then break it, on purpose.

@@ -117,7 +117,7 @@ def ass_time(t):
 
 
 def spoken_to_written(text):
-    return text.replace("Q-N-X eight", "QNX 8").replace("Q-N-X", "QNX")
+    return text.replace("Q-N-X eight", "QNX 8").replace("Q-N-X", "QNX").replace("L-E-D", "LED")
 
 
 def main():

@@ -88,12 +88,16 @@ section[data-card="title"] .lead{max-width:760px}
 .find .new b{color:var(--warn)}
 .chips{display:flex;gap:14px;margin-top:26px;flex-wrap:wrap}
 .chips span{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 18px;font-size:21px;font-weight:600}
-/* impact */
-.three{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.three .box{padding:26px 28px}
-.three h3{font:700 30px/1.2 "Noto Sans Display",sans-serif;margin-bottom:14px}
-.three p{font-size:22px;line-height:1.45;color:var(--ink)}
-.three p+p{margin-top:12px;color:var(--mute);font-size:20px}
+/* why it matters */
+.four{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.four .box{padding:24px 24px 26px}
+.four .ic{font:700 22px "Noto Sans Mono",monospace;color:var(--accent);margin-bottom:10px}
+.four h3{font:700 27px/1.2 "Noto Sans Display",sans-serif;margin-bottom:12px}
+.four p{font-size:21px;line-height:1.45;color:var(--mute)}
+/* the phone clip's frame: the clip is laid over .hole by tools/video/build.sh */
+.rbar{position:absolute;left:28px;right:28px;top:16px;font:600 23px/1.3 "Noto Sans",sans-serif;padding:12px 18px;border-radius:10px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--accent)}
+.rlab{position:absolute;left:28px;top:84px;font:600 17px "Noto Sans",sans-serif;color:var(--mute)}
+.hole{position:absolute;left:109.5px;top:109.5px;width:1218px;height:690px;border-radius:4px;background:#000}
 .links div{font-size:30px;margin-top:16px}
 .links .mono{color:var(--accent)}
 </style>
@@ -157,7 +161,7 @@ section[data-card="title"] .lead{max-width:760px}
 </section>
 
 <section data-card="conformance">
-  <h2 class="r" style="animation-delay:.05s">All <span class="acc">31 of 31</span> of QNX's hardware samples run, unmodified</h2>
+  <h2 class="r" style="animation-delay:.05s"><span class="acc">31 of 31</span> QNX hardware samples pass, unmodified</h2>
   <div class="grid" id="g31"></div>
   <p class="foot r" style="animation-delay:3.6s">Checked automatically on QNX 8.0, by what each program printed and what the virtual parts did. <span class="warn">Orange</span>: merged by QNX on Dec 10; we tested them before release.</p>
 </section>
@@ -190,7 +194,7 @@ section[data-card="title"] .lead{max-width:760px}
   </div>
   <div class="panel" style="animation-delay:5s">
     <img class="shot" src="../../build/video/proof/reply.png" style="width:1180px">
-    <p class="cap">QNX's engineer, on the PCA9685 sample, after our review<small>The fixes are now pull request #11, as he asked</small></p>
+    <p class="cap">QNX's engineer, on the PCA9685 sample, after our review<small>The fixes are now pull request #11, as requested</small></p>
   </div>
   <div class="panel last" style="animation-delay:10s">
     <div class="pair">
@@ -214,13 +218,21 @@ section[data-card="title"] .lead{max-width:760px}
   <p class="foot r" style="animation-delay:4.4s">Defects in sample code, not in the QNX OS. <span class="warn">Orange</span>: found before release. Each reproduced on QNX 8.0 in QEMU; not yet on a physical board.</p>
 </section>
 
-<section data-card="impact">
-  <h2 class="r" style="animation-delay:.05s">Why it matters</h2>
-  <div class="three">
-    <div class="box r" style="animation-delay:.4s"><h3 class="acc">Cars and robots</h3><p>Software is written before the boards exist. Test drivers and apps on the real QNX now, and inject the faults that safety standards such as ISO 26262 ask for, without a lab.</p></div>
-    <div class="box r" style="animation-delay:.8s"><h3 class="acc">QNX itself</h3><p>Every hardware sample tested on every change, with no board farm. New samples checked before they ship, as the motor samples were.</p></div>
-    <div class="box r" style="animation-delay:1.2s"><h3 class="acc">Learners</h3><p>QNX's hardware tutorials with no Raspberry Pi to buy, and a codelab that ends in "break the hardware".</p></div>
+<section data-card="why">
+  <h2 class="r" style="animation-delay:.05s;margin-bottom:12px">Why it matters</h2>
+  <p class="lead r" style="animation-delay:.3s;margin:0 0 34px;max-width:none;color:var(--mute)">The hardware is the slowest, costliest and riskiest part of testing embedded code. <span class="acc">GhostBoard takes it off the desk.</span></p>
+  <div class="four">
+    <div class="box r" style="animation-delay:1.5s"><div class="ic">01</div><h3>Test before the hardware exists</h3><p>Car and robot software is written before the boards are ready. Start on the real QNX 8.0 today.</p></div>
+    <div class="box r" style="animation-delay:12.5s"><div class="ic">02</div><h3>Rehearse the failures</h3><p>Unplugged parts, noise, crashed drivers: the faults ISO 26262 asks teams to test. Seeded, repeatable, and no motor burns out.</p></div>
+    <div class="box r" style="animation-delay:19.5s"><div class="ic">03</div><h3>Better samples for QNX</h3><p>Every sample can be checked on every change, and new ones before they ship, as the motor samples were.</p></div>
+    <div class="box r" style="animation-delay:23.5s"><div class="ic">04</div><h3>Learn with no board</h3><p>QNX's hardware tutorials and our codelab, on any laptop. No Raspberry Pi to buy.</p></div>
   </div>
+</section>
+
+<section data-card="phone">
+  <div class="rbar">Live: the phone's tilt and camera feed the virtual IMU and light sensor; QNX's samples read them.</div>
+  <div class="rlab">GhostBoard · phone · QNX's imu-bno055, light-sensor-bh1750 and led-blink, unmodified</div>
+  <div class="hole"></div>
 </section>
 
 <section data-card="end">

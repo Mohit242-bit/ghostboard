@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Render one segment of the demo video, frame by frame, with headless Chrome.
 //
-//   node --experimental-websocket tools/video/render.mjs <out.mp4> <url> <seconds> [start] [fps]
+//   node --experimental-websocket tools/video/render.mjs <out.mp4> <url> <seconds> [start] [fps] [speed]
 //
 // The page must define window.gbRender = { ready: Promise, at(t) }: the bench's
 // replay page in render mode (?replay=<scene>&render) or tools/video/cards.html.
 // For each frame the script calls at(t), takes a screenshot and pipes it to
 // ffmpeg, so the video shows the recording at exactly t, however fast this
-// machine is. Output: 1920x1080, H.264, no audio.
+// machine is. <seconds> is the length of the output; with a speed above 1 the
+// page's time runs that much faster (frame i shows start + i / fps * speed).
+// Output: 1920x1080, H.264, no audio.
 //
 // SPDX-License-Identifier: Apache-2.0
 import { spawn } from "node:child_process";
@@ -15,12 +17,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [out, url, secondsArg, startArg = "0", fpsArg = "30"] = process.argv.slice(2);
+const [out, url, secondsArg, startArg = "0", fpsArg = "30", speedArg = "1"] = process.argv.slice(2);
 if (!out || !url || !secondsArg) {
-  console.error("usage: render.mjs <out.mp4> <url> <seconds> [start] [fps]");
+  console.error("usage: render.mjs <out.mp4> <url> <seconds> [start] [fps] [speed]");
   process.exit(2);
 }
-const seconds = Number(secondsArg), start = Number(startArg), fps = Number(fpsArg);
+const seconds = Number(secondsArg), start = Number(startArg), fps = Number(fpsArg), speed = Number(speedArg);
 const W = 1440, H = 810, SCALE = 4 / 3;           // laid out at 1440x810, captured at 1920x1080
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), "gb-render-"));
@@ -90,13 +92,13 @@ async function main() {
   const done = new Promise((resolve, reject) => ff.on("exit", c => c === 0 ? resolve() : reject(new Error(`ffmpeg exited with ${c}`))));
   const frames = Math.round(seconds * fps);
   for (let i = 0; i < frames; i++) {
-    await evaluate(`window.gbRender.at(${(start + i / fps).toFixed(4)})`);
+    await evaluate(`window.gbRender.at(${(start + i / fps * speed).toFixed(4)})`);
     const shot = await send("Page.captureScreenshot", { format: "jpeg", quality: 94, fromSurface: true });
     if (!ff.stdin.write(Buffer.from(shot.data, "base64"))) await new Promise(r => ff.stdin.once("drain", r));
   }
   ff.stdin.end();
   await done;
-  console.log(`${out}: ${frames} frames, ${seconds}s from ${start}s`);
+  console.log(`${out}: ${frames} frames, ${seconds}s from ${start}s at ${speed}x`);
 }
 
 main().then(() => 0, e => { console.error("render:", e.message); return 1; }).then(code => {

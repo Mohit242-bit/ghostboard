@@ -23,7 +23,7 @@ That is how GhostBoard found **14 defects in QNX's own sample code**, 7 of them 
 
 - **31 of 31** of QNX's official hardware sample programs run unmodified, from an LED to an LCD, two IMUs, an LED strip, servos and motors. Each is checked automatically, by what it printed and by what the virtual parts did ([conformance.md](docs/conformance.md)).
 - **14 defects** found in QNX's sample code ([findings.md](docs/findings.md)): a lock that freezes every I2C user after a driver restart, readings corrupted by noise that print as valid, a sample that hangs forever after one lost echo, a 12 V magnet left on by a short tap, a motor that runs at 90 % when asked for 10 % in reverse.
-- **Sent to QNX**: 6 pull requests, 3 issues and a review ([below](#sent-to-qnx)). QNX's engineer answered the review, *"Thanks for the review"*, and asked for the fixes as a separate pull request, which is now [#11](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/11). The motor library QNX merged the same day includes the reverse-throttle fix proposed in [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9).
+- **Sent to QNX**: 6 pull requests, 3 issues and a review ([below](#sent-to-qnx)). QNX's engineer answered the review, *"Thanks for the review"*, and asked for the fixes as a separate pull request, which is now [#11](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/11). The motor library QNX merged the same day has the reverse-throttle line fixed, which we had reported in [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9).
 - **Drivers can crash**, and QNX's SLM restarts them while the programs carry on.
 
 ## The problem, and what changes

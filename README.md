@@ -9,13 +9,15 @@
 
 **Virtual Raspberry Pi hardware for QNX 8.0, real enough to find real bugs.**
 
-![The GhostBoard bench: QNX's motor library, asked for 10 % reverse, runs the motor at 90 %](docs/media/bench.png)
+[![Watch the GhostBoard demo video (2:49)](docs/media/video.jpg)](https://youtu.be/OPfp5BLXDxw)
+
+**[▶ Watch the demo video (2:49)](https://youtu.be/OPfp5BLXDxw)** · **[Watch real QNX sessions in your browser](https://mohit242-bit.github.io/ghostboard/demo/)** · **[Codelab: run QNX's hardware samples with no hardware](docs/codelab/ghostboard-no-hardware.md)** ([submitted to QNX](https://github.com/qnx/codelabs/pull/121))
 
 GhostBoard replaces the Raspberry Pi's GPIO, I2C and SPI drivers on QNX 8.0 with virtual ones. They answer on the same device paths, with the same messages, so QNX's own hardware samples run unmodified in QEMU, against parts modelled register by register from their datasheets. Because the hardware is software, it can be broken on purpose: unplug a sensor, put noise on the wire, freeze a reading, kill a driver. Then you watch what the code does.
 
 That is how GhostBoard found **14 defects in QNX's own sample code**, 7 of them in samples QNX had not released yet. Every one is reproduced on QNX 8.0, and the fixes are sent to QNX as 6 pull requests and 3 issues.
 
-**[▶ Watch real QNX sessions in your browser](https://mohit242-bit.github.io/ghostboard/demo/)** · **[Codelab: run QNX's hardware samples with no hardware](docs/codelab/ghostboard-no-hardware.md)** ([submitted to QNX](https://github.com/qnx/codelabs/pull/121))
+![The GhostBoard bench: QNX's motor library, asked for 10 % reverse, runs the motor at 90 %](docs/media/bench.png)
 
 > Category: **Low-level Software**. QNX SDP 8.0, target QEMU x86_64 (`mkqnximage`), toolchain `qcc -Vgcc_ntox86_64`.
 

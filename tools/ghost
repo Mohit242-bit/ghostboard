@@ -9,6 +9,7 @@
 #   ghost crash <process>    kill ghostd, i2c-ghost or spi-ghost to test recovery
 #   ghost freeze <process>   stop one of them answering (SIGSTOP); its clients wait
 #   ghost thaw <process>     let it answer again (SIGCONT)
+#   ghost why <program>      follow pidin's chain of blocked processes from a program
 #   ghost sh <command...>    run a command on the target
 #   ghost tty <command...>   the same, with a terminal (programs then print line by line)
 #   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
@@ -221,8 +222,11 @@ put) shift; [ $# -ge 1 ] || die "usage: ghost put <program>..."
     for f in "$@"; do tsh "rm -f $TDIR/samples/$(basename "$f")"; done
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$@" "root@127.0.0.1:$TDIR/samples/" || die "copy failed"
     echo "Copied to $TDIR/samples/." ;;
-freeze) cmd_signal STOP freeze "${2:-}"; echo "Froze ${2}. Programs that use it now wait for it; see them with: ghost sh pidin" ;;
+freeze) cmd_signal STOP freeze "${2:-}"; echo "Froze ${2}. Programs that use it now wait for it; see why with: ghost why <program>" ;;
 thaw) cmd_signal CONT thaw "${2:-}"; echo "Thawed ${2}." ;;
+why) [ $# -eq 2 ] || die "usage: ghost why <program>"
+    out=$(tsh 'pidin -F "%a %b %N %J %B"') || die "target not reachable. Run: ghost up"
+    python3 "$ROOT/tools/why.py" "$2" <<<"$out" ;;
 sh) shift; tsh "$@" ;;
 tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;
@@ -234,5 +238,5 @@ fault)
 state) api /api/state; echo ;;
 log) api "/api/log?after=${2:-0}"; echo ;;
 parts) api /api/parts; echo ;;
-*) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

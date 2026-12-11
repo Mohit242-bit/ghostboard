@@ -3,13 +3,13 @@
   "format": "html",
   "prefix": "https://storage.googleapis.com",
   "mainga": "UA-49880327-14",
-  "updated": "2026-12-11T17:24:50+05:30",
+  "updated": "2026-12-11T17:39:26+05:30",
   "id": "ghostboard-no-hardware",
   "duration": 57,
   "title": "Run QNX's Raspberry Pi Hardware Samples with No Hardware",
   "authors": "Mohit Rawat",
   "summary": "Run QNX’s own hardware samples on QNX 8.0 in QEMU with virtual parts, break the parts on purpose, fix a real bug in a sample, and watch QNX’s message passing at work.",
-  "source": "/home/mohit-rawat/qnx-hackathon/ghostboard/docs/codelab/ghostboard-no-hardware.md",
+  "source": "docs/codelab/ghostboard-no-hardware.md",
   "theme": "",
   "status": [
     "published"

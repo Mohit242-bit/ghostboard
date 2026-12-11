@@ -62,6 +62,7 @@ samples: check-env
 HOST_CFLAGS := -std=gnu11 -O1 -g -Wall -Wextra -Werror -Iinclude -fsanitize=address,undefined
 test: $(HOSTOUT)/test_parts
 	$(HOSTOUT)/test_parts
+	python3 tools/why.py --self-test
 
 $(HOSTOUT)/test_parts: tests/host/test_parts.c $(CORE_SRC) include/gb.h
 	@mkdir -p $(HOSTOUT)

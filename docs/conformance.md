@@ -33,16 +33,18 @@ Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Com
 | `mcp3008-joystick` | mcp-3008-joystick | pass | 10-bit ADC returns 512/512 centred, then 1000/20 |
 | `joystick-matrix-game` | joystick-matrix-game | pass | two SPI devices on one bus: the stick moves the picture on the matrix |
 | `ws281x-rainbow` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (9 colours seen on the first 32 LEDs) |
-| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (214 colours seen on the first 32 LEDs) |
-| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (196 colours seen on the first 32 LEDs) |
+| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (193 colours seen on the first 32 LEDs) |
+| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (199 colours seen on the first 32 LEDs) |
 | `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (255 colours seen on the first 32 LEDs) |
 | `pca9685-servo-controller` | pca9685-servo-controller | pass | 50 Hz PWM; servo 0 turns to 89 degrees (305 counts, 1.49 ms), servo 1 to 135 degrees (410 counts, 2.00 ms) |
 | `adafruit-dc-motor-test` | adafruit-dc-stepper-hat | pass | motor 3 runs forwards at 25 to 39 % and backwards at 75 to 60 %, as the sample asks |
 | `adafruit-stepper-test` | adafruit-dc-stepper-hat | pass | stepper port 1 turns 200 full steps (one revolution) forwards and back to the start, no stall |
 | `fault-unplug` | (GhostBoard feature) | pass | unplugging the sensor makes the bus NACK and the sample report the failure |
-| `rover` | (GhostBoard feature) | pass | drove 1.7 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `rover` | (GhostBoard feature) | pass | drove 1.8 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
 | `chip-mcp9808` | (GhostBoard feature) | pass | chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly |
 | `crash-recovery` | (GhostBoard feature) | pass | killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C) |
+| `freeze` | (GhostBoard feature) | pass | froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin), and ghost why followed that chain to the stopped ghostd; thawed, it went on and read 31.50 C |
+| `least-privilege` | (GhostBoard feature) | pass | ghostd runs as uid and gid 1100 with root's abilities locked (pidin, and its own check), and still serves I2C and the bench |
 | `relay-fixed` | (GhostBoard feature) | pass | with patch 0004 the magnet is on only while the button is held: off after 400, 40 and 15 ms presses |
 | `pca9685-findings` | (GhostBoard feature) | pass | H: without -f, auto-increment is off and channel 0 stays off; I: -a 0x40 writes to address 0x00; J: -f 20 runs at 124.6 Hz; K: the soft reset is a write of 0 to LED0_ON_L; L: all 16 channels end with ON = OFF. With patch 0005 (pull request to QNX) all five are gone |
 | `motor-kit-findings` | (GhostBoard feature) | pass | M: throttle 100, -100, -75, -10 drove at [100, 0, -25, -90] % on the development branch, [100, -100, -75, -10] as QNX merged it; N: 8 half steps back lurch forward 4 times and stall 1 time(s), 4 double steps back end at -2.5 steps instead of -3.5 (patched: clean, -3.5) |

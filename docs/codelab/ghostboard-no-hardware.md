@@ -46,6 +46,10 @@ In this codelab you run those same sample programs, unmodified, on QNX 8.0 in QE
 QNX SDP 8.0 does not run on macOS or on ARM hosts. See the QNX documentation for supported hosts.
 </aside>
 
+<aside class="positive">
+To see what each step looks like before you install anything, open the <a href="https://mohit242-bit.github.io/ghostboard/demo/">recorded QNX sessions</a>. They replay in any browser.
+</aside>
+
 ## Get the code
 Duration: 3:00
 
@@ -116,9 +120,9 @@ tools/ghost start led-button
 tools/ghost tty /data/ghostboard/samples/led-button
 ```
 
-In the browser, press and release the button. The program asked QNX to send it a *pulse*, a small message that needs no reply, whenever the button's pin changes. It toggles the LED each time one arrives.
+In the browser, hold down the button's **press** key: the LED lights. Let go: it goes out. The program asked QNX to send it a *pulse*, a small message that needs no reply, whenever the button's pin changes. Pressing the button sends one pulse and releasing it sends another, and the program toggles the LED on each.
 
-You can also press the button from another terminal:
+You can also press the button from another terminal, here for 120 ms:
 
 ```bash
 tools/ghost set btn1 click 120
@@ -141,7 +145,7 @@ Duration: 5:00
 
 Real parts fail. A wire works loose, or noise corrupts a bit. GhostBoard can do this on purpose.
 
-With the light-sensor program still running, choose **unplug** in the sensor's fault menu in the browser, or run `tools/ghost fault light unplugged`. The next transfer is not acknowledged. The program prints `Failed to read bytes` and exits. One loose wire ends it. Choose **healthy** again to plug the sensor back in.
+With the light-sensor program still running, choose **unplug** in the sensor's fault menu in the browser, or run `tools/ghost fault light unplugged`. The next transfer is not acknowledged. QNX's I2C library prints `error with devctl: Input/output error`, the program prints `Failed to read bytes` and `Failed to read lux`, and it exits. One loose wire ends it. Choose **healthy** again to plug the sensor back in.
 
 Now try noise on a sensor that sends a checksum:
 
@@ -316,18 +320,32 @@ tools/ghost sh 'pidin -F "%a %b %N %J %B" | grep -e my-sht3x -e ghostd -e i2c-gh
 ```
 
 ```
-154746901   1 ghostd             RECEIVE        2
-154746901   2 ghostd             MUTEX          (0x31ca8d4068) 154746901-05
-154746901   3 ghostd             STOPPED
-154746901   4 ghostd             REPLY          163853
-154746901   5 ghostd             STOPPED
-154746904   1 i2c-ghost          REPLY          154746901
-154783767   1 my-sht3x           REPLY          154746904
+22245399   1 ghostd             RECEIVE        2
+22245399   2 ghostd             MUTEX          (0x25e7fc2068) 22245399-05 #
+22245399   3 ghostd             STOPPED
+22245399   4 ghostd             REPLY          163853
+22245399   5 ghostd             STOPPED
+22245400   1 i2c-ghost          REPLY          22245399
+22282261   1 my-sht3x           REPLY          22245400
 ```
 
 The columns are the process ID, the thread, the name, the state, and what the thread is blocked on. Your process IDs will differ.
 
-Read it from the bottom. `my-sht3x` sent its I2C read to process 154746904, `i2c-ghost`, and is waiting for the answer: it is *REPLY blocked*. `i2c-ghost` passed the transfer on to process 154746901, `ghostd`, and is waiting too. `ghostd`'s threads are stopped, or waiting on each other. On QNX, sending a message is like calling a function in another process: the sender waits until the receiver replies, and `pidin` shows every call that has not returned yet.
+Read it from the bottom. `my-sht3x` sent its I2C read to process 22245400, `i2c-ghost`, and is waiting for the answer: it is *REPLY blocked*. `i2c-ghost` passed the transfer on to process 22245399, `ghostd`, and is waiting too. `ghostd` itself is frozen: its threads are `STOPPED`, or still blocked where they were when it froze. On QNX, sending a message is like calling a function in another process: the sender waits until the receiver replies, and `pidin` shows every call that has not returned yet.
+
+GhostBoard can follow the chain for you:
+
+```bash
+tools/ghost why my-sht3x
+```
+
+```
+my-sht3x (pid 22282261) is waiting for i2c-ghost (pid 22245400) to reply.
+i2c-ghost (pid 22245400) is waiting for ghostd (pid 22245399) to reply.
+ghostd (pid 22245399) is stopped. Everything that waits for it waits until it continues (SIGCONT).
+```
+
+It reads the same `pidin` output and follows each `SEND` or `REPLY` blocked thread to the process it is waiting for. If the chain comes back to a process already in it, it reports a deadlock.
 
 Let `ghostd` go on:
 
@@ -359,8 +377,10 @@ tools/ghost stop
 tools/ghost down
 ```
 
-## Next steps
+## Summary and next steps
 Duration: 1:00
+
+You ran QNX's own hardware samples with no hardware, broke the hardware on purpose, fixed a real defect in a QNX sample and proved the fix with a test, and watched SLM and message passing deal with a driver that crashes and one that hangs.
 
 - Run every sample against every fault and get a graded report: `tests/chaos/campaign.py`.
 - Run all of QNX's hardware samples against the virtual hardware: `tests/conformance/run.py`.

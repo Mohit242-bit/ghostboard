@@ -534,29 +534,37 @@ def threads():
 def t_freeze():
     """Synchronous message passing: a frozen ghostd holds i2c-ghost, which holds the program; thawed, all go on."""
     s = Sample("temp-humidity-sht3x")
-    out_has(s, r"Temp: 24\.50")
-    ghost("freeze", "ghostd")
     try:
-        time.sleep(1.5)
-        rows = threads()
-        ghostd = {r["pid"] for r in rows if r["name"].endswith("ghostd")}
-        i2c = {r["pid"] for r in rows if r["name"].endswith("i2c-ghost")}
-        sample = [r for r in rows if "sht3x" in r["name"]]
-        expect(len(ghostd) == 1 and len(i2c) == 1 and sample, "pidin does not show ghostd, i2c-ghost and the sample")
-        expect(any(r["state"] == "STOPPED" for r in rows if r["pid"] in ghostd), "ghostd is not stopped")
-        expect(any(r["pid"] in i2c and r["state"] in ("SEND", "REPLY") and r["on"] in ghostd for r in rows),
-               "i2c-ghost is not blocked on ghostd")
-        expect(any(r["state"] in ("SEND", "REPLY") and r["on"] in i2c for r in sample),
-               "the sample is not blocked on i2c-ghost")
-        printed = len(s.output())
-        time.sleep(1.5)
-        expect(len(s.output()) == printed, "the sample kept printing while ghostd was frozen")
+        out_has(s, r"Temp: 24\.50")
+        ghost("freeze", "ghostd")
+        try:
+            time.sleep(1.5)
+            rows = threads()
+            ghostd = {r["pid"] for r in rows if r["name"].endswith("ghostd")}
+            i2c = {r["pid"] for r in rows if r["name"].endswith("i2c-ghost")}
+            sample = [r for r in rows if "sht3x" in r["name"]]
+            expect(len(ghostd) == 1 and len(i2c) == 1 and sample, "pidin does not show ghostd, i2c-ghost and the sample")
+            expect(any(r["state"] == "STOPPED" for r in rows if r["pid"] in ghostd), "ghostd is not stopped")
+            expect(any(r["pid"] in i2c and r["state"] in ("SEND", "REPLY") and r["on"] in ghostd for r in rows),
+                   "i2c-ghost is not blocked on ghostd")
+            expect(any(r["state"] in ("SEND", "REPLY") and r["on"] in i2c for r in sample),
+                   "the sample is not blocked on i2c-ghost")
+            printed = len(s.output())
+            time.sleep(1.5)
+            expect(len(s.output()) == printed, "the sample kept printing while ghostd was frozen")
+            why = ghost("why", "temp-humidity-sht3x")
+            expect(re.search(r"temp-humidity-sht3x \(pid \d+\) is waiting for i2c-ghost \(pid \d+\)", why)
+                   and re.search(r"i2c-ghost \(pid \d+\) is waiting for ghostd \(pid \d+\)", why)
+                   and re.search(r"ghostd \(pid \d+\) is stopped", why),
+                   "ghost why does not follow the chain to the stopped ghostd: %r" % why)
+        finally:
+            ghost("thaw", "ghostd")
+        setv("climate", "temp", 31.5)
+        out_has(s, r"Temp: 31\.50", 5)
     finally:
-        ghost("thaw", "ghostd")
-    setv("climate", "temp", 31.5)
-    out_has(s, r"Temp: 31\.50", 5)
-    s.stop()
-    return "froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin); thawed, it went on and read 31.50 C"
+        s.stop()
+    return ("froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin), "
+            "and ghost why followed that chain to the stopped ghostd; thawed, it went on and read 31.50 C")
 
 
 def t_least_privilege():

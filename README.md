@@ -34,6 +34,10 @@ Hardware code fails when the hardware misbehaves, and that is the hardest case t
 
 With GhostBoard, the board is part of the software. Any laptop or CI machine runs QNX 8.0 with every part a sample needs, and any part can fail on command, from a seed, so every failure replays exactly.
 
+## Why it matters
+
+![Cars and robots: test drivers and apps on the real QNX before the boards exist, and inject the faults ISO 26262 asks for without a lab. QNX itself: every hardware sample tested on every change with no board farm, and new samples before they ship. Learners: QNX's hardware tutorials with no Raspberry Pi to buy](docs/media/impact.png)
+
 ## How GhostBoard finds bugs
 
 ![Run QNX's sample, break a part on purpose, watch every transfer, grade the program, send the fix to QNX](docs/media/bug-hunt.png)

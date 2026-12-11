@@ -29,28 +29,30 @@ SPEED="${SPEED:-1.25}"
 BAND="scale=1776:1000:flags=lanczos,pad=1920:1080:72:0:color=0x0f1115"
 mkdir -p "$OUT/seg"
 
-# kind  name                 from   seconds  page options
+# kind  name                 from   seconds  page options  [hold]
 # "from" and "seconds" are in recording time (divided by SPEED in the video).
+# "hold" (optional) is AT+SECS: the picture stops at AT seconds into the scene
+# (in video time, or "end") for SECS seconds, so that it waits for the voice.
 # A "clip" is a video file of your own (the phone scene), at its real speed: it
 # is used when the file exists (PHONE_CLIP, default ~/qnx-hackathon/phone.mp4)
 # and left out otherwise.
 SEGMENTS="
-replay  motor-reverse        0.6    6        -
+replay  motor-reverse        0.6    4.15     -         end+1.5
 card    title                0      9        -
 card    before               0      13.5     -
 replay  qnx-proof            0.3    16.5     term=380
 card    how                  0      11       -
 card    conformance          0      7        -
-clip    phone                5.3    19       -
+clip    phone                5.3    18       -
 card    loop                 0      8        -
-replay  sht3x-noise          6.0    19.5     term=300
+replay  sht3x-noise          6.0    14       term=300  6.9+6.2
 replay  crash                3.5    14       term=300
 card    unreleased           0      6        -
 replay  stepper-backwards    0.5    16       -
-card    proof                0      16       -
+card    proof                0      13.5     -
 card    findings             0      6.5      -
-card    why                  0      31       -
-card    end                  0      8.5      -
+card    why                  0      27.5     -
+card    end                  0      12       -
 "
 PHONE_CLIP="${PHONE_CLIP:-$HOME/qnx-hackathon/phone.mp4}"
 # Where the phone clip goes inside the "phone" card (its .hole, in 1920x1080).
@@ -69,7 +71,7 @@ sleep 1
 if [ "${1:-}" != "--join" ]; then
     [ -f "$OUT/proof/prs_c.png" ] || "$ROOT/tools/video/snaps.sh"     # GitHub screenshots for the evidence card
     i=0
-    while read -r kind name from secs opts; do
+    while read -r kind name from secs opts hold; do
         [ -n "$kind" ] || continue
         i=$((i + 1))
         if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
@@ -86,7 +88,7 @@ fi
 : > "$OUT/timeline.txt"
 t=0
 i=0
-while read -r kind name from secs opts; do
+while read -r kind name from secs opts hold; do
     [ -n "$kind" ] || continue
     i=$((i + 1))
     base="$OUT/seg/$(printf %02d $i)-$name"
@@ -102,9 +104,24 @@ while read -r kind name from secs opts; do
             "[1:v]scale=$HOLE_W:$HOLE_H:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1[c];[0:v][c]overlay=x=$HOLE_X+($HOLE_W-overlay_w)/2:y=$HOLE_Y+($HOLE_H-overlay_h)/2:shortest=1,fps=$FPS,format=yuv420p" \
             -c:v libx264 -preset medium -crf 16 "$base.raw.mp4"
     fi
-    secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$base.raw.mp4" | xargs printf %.2f)
+    src="$base.raw.mp4"
+    if [ -n "${hold:-}" ]; then
+        # Stop the picture at AT for SECS seconds (AT "end": after the last frame).
+        at=${hold%+*} hsecs=${hold#*+}
+        len=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src")
+        if [ "$at" = end ] || [ "$(echo "$at >= $len - 0.05" | bc)" = 1 ]; then
+            ffmpeg -nostdin -hide_banner -loglevel error -y -i "$src" -vf "tpad=stop_mode=clone:stop_duration=$hsecs" \
+                -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p "$base.held.mp4"
+        else
+            ffmpeg -nostdin -hide_banner -loglevel error -y -i "$src" -filter_complex \
+                "[0:v]split[x][y];[x]trim=end=$at,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=$hsecs[a];[y]trim=start=$at,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]" \
+                -map "[v]" -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p "$base.held.mp4"
+        fi
+        src="$base.held.mp4"
+    fi
+    secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$src" | xargs printf %.2f)
     out_fade=$(echo "$secs - $FADE" | bc)
-    ffmpeg -nostdin -hide_banner -loglevel error -y -i "$base.raw.mp4" \
+    ffmpeg -nostdin -hide_banner -loglevel error -y -i "$src" \
         -vf "$BAND,fade=t=in:st=0:d=$FADE,fade=t=out:st=$out_fade:d=$FADE" \
         -c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p -r "$FPS" "$base.mp4"
     echo "file '$base.mp4'" >> "$OUT/seg/list.txt"

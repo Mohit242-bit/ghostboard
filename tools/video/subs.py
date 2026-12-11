@@ -16,8 +16,11 @@ without burned-in captions.
 
 Without recordings, each block is spread over its slot: from 0.4 s into its
 segment to just before the next block. With recordings, each block lasts as
-long as its cleaned recording. Prints the words per second of each block, and
-warns when a recording would run into the next one.
+long as its cleaned recording, and if mix.sh also wrote pauses.txt (the pauses
+in each recording), every caption changes at the pause nearest to where its
+share of the characters would put it, so it changes as the next phrase starts.
+Prints the words per second of each block, and warns when a recording would
+run into the next one.
 
 SPDX-License-Identifier: Apache-2.0
 """
@@ -31,6 +34,9 @@ LEAD = 0.4          # a block starts this long into its segment (as in mix.sh)
 GAP = 0.25          # and should end this long before the next block
 MAX_CUE = 64        # characters per caption: one line in the strip
 FAST = 2.6          # words per second above which a block is flagged
+SNAP = 1.2          # a caption change moves to a pause at most this far away (s)
+LINGER = 0.3        # the last caption of a recorded block stays this much longer
+MIN_CUE = 0.8       # a caption shorter than this (s) joins the one before or after
 
 # 1920x1080; the picture ends at y=1000 (build.sh), captions sit in the strip below.
 ASS_HEAD = """[Script Info]
@@ -106,6 +112,25 @@ def cues(text):
     return [r for r in res if r]
 
 
+def snap(bounds, pauses):
+    """Move each caption change (seconds into a recording) to the end of a
+    nearby pause, preferring longer pauses, keeping the order and at least
+    0.6 s per caption. A change with no pause within SNAP s stays where it is."""
+    out, last = [], 0.0
+    for b in bounds:
+        best, score = None, None
+        for ps, pe in pauses:
+            if pe - 0.1 < last + 0.6:
+                continue
+            sc = abs((ps + pe) / 2 - b) - 1.5 * min(pe - ps, 0.6)
+            if abs((ps + pe) / 2 - b) <= SNAP and (score is None or sc < score):
+                best, score = pe - 0.1, sc
+        t = max(best if best is not None else b, last + 0.6)
+        out.append(t)
+        last = t
+    return out
+
+
 def srt_time(t):
     ms = int(round(t * 1000))
     return "%02d:%02d:%02d,%03d" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
@@ -121,11 +146,16 @@ def spoken_to_written(text):
 
 
 def main():
-    durations = {}
+    durations, pauses = {}, {}
     if len(sys.argv) > 1:
         for line in open(sys.argv[1]):
             name, d = line.split()
             durations[name] = float(d)
+        pfile = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), "pauses.txt")
+        if os.path.exists(pfile):
+            for line in open(pfile):
+                name, a, b = line.split()
+                pauses.setdefault(name, []).append((float(a), float(b)))
     segs, end = timeline()
     start_of = {name: t for t, name, _ in segs}
     said = blocks()
@@ -158,11 +188,35 @@ def main():
         print("%-18s %6.1f-%6.1f s  %2d words  %.1f words/s%s" % (name, t0, t1, words, words / (t1 - t0), note))
         parts = cues(text)
         total = sum(len(p) for p in parts)
-        t = t0
-        for p in parts:
-            d = (t1 - t0) * len(p) / total
-            events.append((t, t + d - 0.05, p))
-            t += d
+        # Where each caption changes, in seconds from t0: by share of characters,
+        # then (for a recording) moved to the pause where the next phrase starts.
+        cuts, acc = [], 0
+        for p in parts[:-1]:
+            acc += len(p)
+            cuts.append((t1 - t0) * acc / total)
+        if name in pauses:
+            cuts = snap(cuts, pauses[name])
+        edges = [0.0] + cuts + [t1 - t0]
+        # A caption too short to read joins its neighbour, if both fit on one line.
+        k = 0
+        while len(parts) > 1 and k < len(parts):
+            if edges[k + 1] - edges[k] >= MIN_CUE:
+                k += 1
+                continue
+            if k > 0 and len(parts[k - 1]) + 1 + len(parts[k]) <= MAX_CUE:
+                parts[k - 1:k + 1] = [parts[k - 1] + " " + parts[k]]
+                del edges[k]
+                k -= 1
+            elif k + 1 < len(parts) and len(parts[k]) + 1 + len(parts[k + 1]) <= MAX_CUE:
+                parts[k:k + 2] = [parts[k] + " " + parts[k + 1]]
+                del edges[k + 1]
+            else:
+                k += 1
+        for k, p in enumerate(parts):
+            a, b = t0 + edges[k], t0 + edges[k + 1] - 0.05
+            if durations and k == len(parts) - 1:
+                b = min(b + LINGER, hard)
+            events.append((a, b, p))
     files = [("captions", spoken_to_written)]
     if not durations:                     # the teleprompter follows the script, not a take
         files.insert(0, ("teleprompter", lambda s: s))

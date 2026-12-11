@@ -149,14 +149,16 @@ static int io_close_ocb(resmgr_context_t *ctp, void *reserved, RESMGR_OCB_T *ocb
     return iofunc_close_ocb_default(ctp, reserved, ocb);
 }
 
-int gbd_gpio_start(void)
+static dispatch_t *g_dpp;
+
+int gbd_gpio_attach(void)
 {
     static resmgr_connect_funcs_t connect_funcs;
     static resmgr_io_funcs_t io_funcs;
     static iofunc_attr_t attr;
 
-    dispatch_t *dpp = dispatch_create();
-    if (!dpp) { gbd_logf("dispatch_create: %s", strerror(errno)); return 1; }
+    g_dpp = dispatch_create();
+    if (!g_dpp) { gbd_logf("dispatch_create: %s", strerror(errno)); return 1; }
 
     resmgr_attr_t rattr;
     memset(&rattr, 0, sizeof rattr);
@@ -168,14 +170,19 @@ int gbd_gpio_start(void)
     io_funcs.close_ocb = io_close_ocb;
     iofunc_attr_init(&attr, S_IFNAM | 0666, NULL, NULL);
 
-    if (resmgr_attach(dpp, &rattr, "/dev/gpio/msg", _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr) == -1) {
+    if (resmgr_attach(g_dpp, &rattr, "/dev/gpio/msg", _FTYPE_ANY, 0, &connect_funcs, &io_funcs, &attr) == -1) {
         gbd_logf("cannot register /dev/gpio/msg: %s (is the real rpi_gpio running, or are you not root?)",
                  strerror(errno));
         return 1;
     }
     gbd_logf("virtual GPIO ready at /dev/gpio/msg");
+    return 0;
+}
 
-    dispatch_context_t *ctp = dispatch_context_alloc(dpp);
+int gbd_gpio_serve(void)
+{
+    dispatch_context_t *ctp = dispatch_context_alloc(g_dpp);
+    if (!ctp) { gbd_logf("dispatch_context_alloc: %s", strerror(errno)); return 1; }
     for (;;) {
         ctp = dispatch_block(ctp);
         if (!ctp) { gbd_logf("dispatch_block: %s", strerror(errno)); return 1; }

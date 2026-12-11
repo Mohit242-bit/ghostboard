@@ -77,14 +77,6 @@ void gbd_wait_change(uint64_t seen, unsigned timeout_ms)
 static void *timer_thread(void *arg)
 {
     (void)arg;
-    /* Simulated hardware events (an echo edge, an encoder step) must reach
-     * programs on time. Run this thread at a real-time priority: a GPIO
-     * event registered with priority -1 is a pulse delivered at the sender's
-     * priority, so the program's receiving thread is scheduled at this
-     * priority too. */
-    struct sched_param sp = { .sched_priority = GB_TIMER_PRIORITY };
-    int rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
-    if (rc) gbd_logf("timer thread: cannot set real-time priority (%s), continuing", strerror(rc));
     pthread_mutex_lock(&g_lock);
     for (;;) {
         uint64_t before = gb_version(g_board);
@@ -97,12 +89,38 @@ static void *timer_thread(void *arg)
     return NULL;
 }
 
+/* Simulated hardware events (an echo edge, an encoder step) must reach
+ * programs on time, so the timer thread runs at a real-time priority: a GPIO
+ * event registered with priority -1 is a pulse delivered at the sender's
+ * priority, so the program's receiving thread is scheduled at this priority
+ * too. The priority is set when the thread is created, before ghostd gives
+ * up root. */
+static int start_timer_thread(void)
+{
+    pthread_t tid;
+    pthread_attr_t at;
+    struct sched_param sp = { .sched_priority = GB_TIMER_PRIORITY };
+    pthread_attr_init(&at);
+    pthread_attr_setinheritsched(&at, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&at, SCHED_FIFO);
+    pthread_attr_setschedparam(&at, &sp);
+    int rc = pthread_create(&tid, &at, timer_thread, NULL);
+    pthread_attr_destroy(&at);
+    if (rc) {
+        gbd_logf("timer thread: cannot use a real-time priority (%s), continuing without", strerror(rc));
+        rc = pthread_create(&tid, NULL, timer_thread, NULL);
+    }
+    return rc;
+}
+
 static void usage(void)
 {
     fprintf(stderr,
-            "usage: ghostd [-b board.conf] [-p http_port] [-v]\n"
+            "usage: ghostd [-b board.conf] [-p http_port] [-U uid[:gid]] [-v]\n"
             "  -b  board file describing the parts and their wiring\n"
             "  -p  port for the bench web page and API (default 8080, 0 disables)\n"
+            "  -U  once the device names are registered, give up root and run as this\n"
+            "      user (and group), with spawn, fork, setuid and path space locked\n"
             "  -v  log every GPIO message\n");
 }
 
@@ -110,10 +128,17 @@ int main(int argc, char **argv)
 {
     const char *board_path = NULL;
     int port = 8080, opt;
-    while ((opt = getopt(argc, argv, "b:p:vh")) != -1) {
+    unsigned uid = 0, gid = 0;
+    while ((opt = getopt(argc, argv, "b:p:U:vh")) != -1) {
         switch (opt) {
         case 'b': board_path = optarg; break;
         case 'p': port = atoi(optarg); break;
+        case 'U': {
+            int n = sscanf(optarg, "%u:%u", &uid, &gid);
+            if (n == 1) gid = uid;
+            if (n < 1 || uid == 0 || gid == 0) { gbd_logf("-U needs a user id other than root, e.g. -U 1100:1100"); return 2; }
+            break;
+        }
         case 'v': g_verbose++; break;
         default: usage(); return opt == 'h' ? 0 : 2;
         }
@@ -139,9 +164,11 @@ int main(int argc, char **argv)
     }
     gbd_logf("board '%s' loaded with %d part(s)", board_path ? board_path : "(empty)", gb_num_parts(g_board));
 
-    pthread_t tid;
-    if (pthread_create(&tid, NULL, timer_thread, NULL)) { gbd_logf("cannot start timer thread"); return 1; }
-    if (gbd_ipc_start()) return 1;
+    if (start_timer_thread()) { gbd_logf("cannot start timer thread"); return 1; }
+    /* Names first, which needs root; then, with -U, root is given up before
+     * the web server, the only part that talks to the network, starts. */
+    if (gbd_ipc_start() || gbd_gpio_attach()) return 1;
+    if (uid && gbd_drop_root((uid_t)uid, (gid_t)gid)) return 1;
     if (port > 0 && gbd_http_start(port)) return 1;
-    return gbd_gpio_start();
+    return gbd_gpio_serve();
 }

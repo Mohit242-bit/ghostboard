@@ -520,6 +520,60 @@ def t_crash_recovery():
 
 
 
+
+def threads():
+    """pidin, one dict per thread: pid, name, state, and the pid it is blocked on (or "")."""
+    rows = []
+    for line in ghost("sh", 'pidin -F "%a %b %N %J %B"').splitlines():
+        f = line.split()
+        if len(f) >= 4 and f[0].isdigit():
+            rows.append({"pid": f[0], "name": f[2], "state": f[3], "on": f[4] if len(f) > 4 else ""})
+    return rows
+
+
+def t_freeze():
+    """Synchronous message passing: a frozen ghostd holds i2c-ghost, which holds the program; thawed, all go on."""
+    s = Sample("temp-humidity-sht3x")
+    out_has(s, r"Temp: 24\.50")
+    ghost("freeze", "ghostd")
+    try:
+        time.sleep(1.5)
+        rows = threads()
+        ghostd = {r["pid"] for r in rows if r["name"].endswith("ghostd")}
+        i2c = {r["pid"] for r in rows if r["name"].endswith("i2c-ghost")}
+        sample = [r for r in rows if "sht3x" in r["name"]]
+        expect(len(ghostd) == 1 and len(i2c) == 1 and sample, "pidin does not show ghostd, i2c-ghost and the sample")
+        expect(any(r["state"] == "STOPPED" for r in rows if r["pid"] in ghostd), "ghostd is not stopped")
+        expect(any(r["pid"] in i2c and r["state"] in ("SEND", "REPLY") and r["on"] in ghostd for r in rows),
+               "i2c-ghost is not blocked on ghostd")
+        expect(any(r["state"] in ("SEND", "REPLY") and r["on"] in i2c for r in sample),
+               "the sample is not blocked on i2c-ghost")
+        printed = len(s.output())
+        time.sleep(1.5)
+        expect(len(s.output()) == printed, "the sample kept printing while ghostd was frozen")
+    finally:
+        ghost("thaw", "ghostd")
+    setv("climate", "temp", 31.5)
+    out_has(s, r"Temp: 31\.50", 5)
+    s.stop()
+    return "froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin); thawed, it went on and read 31.50 C"
+
+
+def t_least_privilege():
+    """ghostd gives up root once its names are registered, and still serves everything."""
+    rows = [l.split() for l in ghost("sh", "pidin -p ghostd user").splitlines()]
+    ids = [r[2:8] for r in rows if len(r) >= 8 and r[1].endswith("ghostd")]
+    expect(len(ids) == 1, "ghostd is not running")
+    expect(all(x == "1100" for x in ids[0]), "ghostd runs with uid, gid, euid, egid, suid, sgid %s, not 1100" % " ".join(ids[0]))
+    log = ghost("sh", "cat /data/ghostboard/ghostd.log")
+    expect("running as uid 1100; spawn, fork, setuid, path space" in log, "ghostd did not report locking root's abilities")
+    s = Sample("temp-humidity-sht3x")
+    out_has(s, r"Temp: 24\.50")
+    setv("climate", "temp", 28)
+    out_has(s, r"Temp: 28\.00", 5)
+    s.stop()
+    return "ghostd runs as uid and gid 1100 with root's abilities locked (pidin, and its own check), and still serves I2C and the bench"
+
 # ---- The PCA9685 and motor HAT samples QNX merged on Dec 10, 2026 (#1, #10) ----
 
 def servo(ch):
@@ -710,6 +764,8 @@ EXTRA = [
     ("rover", "rover", "(GhostBoard feature)", t_rover),
     ("chip-mcp9808", "chip-mcp9808", "(GhostBoard feature)", t_chip_mcp9808),
     ("crash-recovery", "chip-mcp9808", "(GhostBoard feature)", t_crash_recovery),
+    ("freeze", "temp-humidity-sht3x", "(GhostBoard feature)", t_freeze),
+    ("least-privilege", "temp-humidity-sht3x", "(GhostBoard feature)", t_least_privilege),
     ("relay-fixed", "eletromagnet-relay", "(GhostBoard feature)", t_relay_fixed),
     ("pca9685-findings", "pca9685-servo-controller", "(GhostBoard feature)", t_pca9685_findings),
     ("motor-kit-findings", "adafruit-dc-motor", "(GhostBoard feature)", t_motor_kit_findings),

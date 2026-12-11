@@ -7,6 +7,7 @@
 #include "gb.h"
 
 #include <pthread.h>
+#include <sys/types.h>
 
 extern gb_board_t *g_board;
 extern int g_verbose;
@@ -19,10 +20,12 @@ void gbd_unlock(void);
 /* Wait (board locked) until the board version differs from seen, or timeout. */
 void gbd_wait_change(uint64_t seen, unsigned timeout_ms);
 
-int  gbd_gpio_start(void);          /* attaches /dev/gpio/msg, then serves forever */
+int  gbd_gpio_attach(void);         /* registers /dev/gpio/msg */
+int  gbd_gpio_serve(void);          /* answers GPIO clients, forever */
 void gbd_gpio_edge(void *arg, int pin, int level);
 int  gbd_ipc_start(void);           /* bus driver endpoint thread */
 int  gbd_http_start(int port);      /* bench + API thread */
+int  gbd_drop_root(uid_t uid, gid_t gid);   /* least privilege, see sandbox.c */
 
 void gbd_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

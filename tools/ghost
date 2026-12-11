@@ -7,9 +7,12 @@
 #   ghost start <board>      (re)start ghostd and the bus drivers with a board file
 #   ghost stop               stop them
 #   ghost crash <process>    kill ghostd, i2c-ghost or spi-ghost to test recovery
+#   ghost freeze <process>   stop one of them answering (SIGSTOP); its clients wait
+#   ghost thaw <process>     let it answer again (SIGCONT)
 #   ghost sh <command...>    run a command on the target
 #   ghost tty <command...>   the same, with a terminal (programs then print line by line)
 #   ghost run <sample> [s]   run a deployed sample for s seconds (default 3), print its output
+#   ghost put <program>...   copy programs you built to the target's samples folder
 #   ghost set <part> <key> <value>
 #   ghost fault <part> <none|unplugged|nack|bitflip|stuck|glitch> [rate]
 #   ghost state | log | parts
@@ -106,6 +109,10 @@ cmd_stop() {
          for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e spi-ghost -e /slm || break; sleep 0.2; done; true"
 }
 
+# ghostd registers its names as root, then runs as this unprivileged user,
+# which exists only for it (no login, no files), with root's abilities locked.
+GHOSTD_UID=1100:1100
+
 # SLM configuration: ghostd first, then the two bus drivers. Each is restarted
 # if it dies. The drivers reconnect to a restarted ghostd by themselves, so
 # their dependency is "stateless": restarting ghostd does not restart them.
@@ -115,7 +122,7 @@ slm_config() {
 <SLM:system>
   <SLM:component name="ghostd">
     <SLM:command>$TDIR/ghostd</SLM:command>
-    <SLM:args>-b $TDIR/boards/$board.conf</SLM:args>
+    <SLM:args>-b $TDIR/boards/$board.conf -U $GHOSTD_UID</SLM:args>
     <SLM:cd>$TDIR</SLM:cd>
     <SLM:stderr iomode="a">$TDIR/ghostd.log</SLM:stderr>
     <SLM:waitfor wait="pathname" polltime="100:5000">/dev/gpio/msg</SLM:waitfor>
@@ -158,7 +165,7 @@ cmd_start() {
         return
     fi
     # Unsupervised: ghostd first, then the bus drivers, which look it up by name.
-    tsh "cd $TDIR && (./ghostd -b boards/$board.conf >ghostd.log 2>&1 &) ; \
+    tsh "cd $TDIR && (./ghostd -b boards/$board.conf -U $GHOSTD_UID >ghostd.log 2>&1 &) ; \
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/gpio/msg ] && break; sleep 0.2; done; \
          [ -e /dev/gpio/msg ] || { cat ghostd.log; exit 1; }; \
          ./i2c-ghost -b 1 --u1 >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; $wait_up" \
@@ -179,6 +186,20 @@ cmd_crash() {
     echo "Killed $1."
 }
 
+# Freeze or thaw one GhostBoard process. A frozen driver has stopped
+# answering: programs that send it a message wait in QNX's message passing
+# (pidin shows them SEND or REPLY blocked on it) until it is thawed.
+cmd_signal() {
+    local sig=$1 verb=$2 name=${3:-}
+    case "$name" in
+    ghostd|i2c-ghost|spi-ghost) ;;
+    *) die "usage: ghost $verb <ghostd|i2c-ghost|spi-ghost>" ;;
+    esac
+    local n
+    n=$(tsh "slay -f -s $sig $name >/dev/null; echo \$?")
+    [ "$n" -ge 1 ] 2>/dev/null || die "$name is not running"
+}
+
 cmd_run() {
     local sample="${1:-}" secs="${2:-3}"
     [ -n "$sample" ] || die "usage: ghost run <sample> [seconds]"
@@ -195,6 +216,13 @@ deploy) cmd_deploy ;;
 start) shift; cmd_start "$@" ;;
 stop) cmd_stop ;;
 crash) shift; cmd_crash "$@" ;;
+put) shift; [ $# -ge 1 ] || die "usage: ghost put <program>..."
+    tsh "mkdir -p $TDIR/samples" || die "target not reachable. Run: ghost up"
+    for f in "$@"; do tsh "rm -f $TDIR/samples/$(basename "$f")"; done
+    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$@" "root@127.0.0.1:$TDIR/samples/" || die "copy failed"
+    echo "Copied to $TDIR/samples/." ;;
+freeze) cmd_signal STOP freeze "${2:-}"; echo "Froze ${2}. Programs that use it now wait for it; see them with: ghost sh pidin" ;;
+thaw) cmd_signal CONT thaw "${2:-}"; echo "Thawed ${2}." ;;
 sh) shift; tsh "$@" ;;
 tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;

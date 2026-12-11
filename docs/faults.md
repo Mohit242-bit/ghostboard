@@ -31,6 +31,13 @@ them, including chips described by `.chip` files. Every applied fault is
 written to the bus log with its cause, for example
 `read [62 A5 8A ...] - injected fault: bit 3 of byte 1 flipped`.
 
+Two more faults act on GhostBoard's own driver processes rather than on a part:
+
+| Fault | Real-world cause | What the program sees |
+|---|---|---|
+| `tools/ghost crash <process>` | a driver that crashes | its next call fails (`EBADF`); QNX's SLM restarts the driver within about a second |
+| `tools/ghost freeze <process>` | a driver that hangs | its next call waits, `SEND` or `REPLY` blocked in `pidin`, until `tools/ghost thaw <process>` |
+
 ## Using them
 
 From the host:

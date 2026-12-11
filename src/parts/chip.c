@@ -1,7 +1,7 @@
 /*
  * Declarative I2C chip: describe a register-mapped I2C device in a text file
  * instead of writing C. This is how anyone adds a part GhostBoard does not
- * ship with. See docs/adding-a-chip.md.
+ * ship with. See chips/mcp9808.chip.
  *
  * Board line:   chip name=temp addr=0x18 def=mcp9808
  * Chip file:    <chip dir>/<def>.chip

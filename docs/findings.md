@@ -16,7 +16,7 @@ The official samples in the conformance suite are built against the libraries ex
 
 ## Found by fault injection on QNX 8.0
 
-GhostBoard injected faults into the virtual parts while the official samples ran unmodified (`tests/chaos/campaign.py`; full table in [robustness.md](robustness.md)).
+GhostBoard injected faults into the virtual parts while the official samples ran unmodified (`tests/chaos/campaign.py`).
 
 **C. `temp-humidity-sht3x` prints corrupted readings as valid.** The SHT3x sends a CRC-8 after each 16-bit value. The sample reads the CRC bytes into its buffer and never checks them. With one bit flipped on the bus, it printed values such as `Temp: 21.77°C` for a true 24.5 °C, and nothing marked them as wrong. CRC-8 detects every single-bit error, so the fix is a few lines: [`upstream/0002-sht3x-check-crc.patch`](upstream/0002-sht3x-check-crc.patch). The patched program is built as `temp-humidity-sht3x-crc`. Under the same seeded fault it discards every damaged reading, and the campaign grades it "detected" instead of "silent corruption".
 

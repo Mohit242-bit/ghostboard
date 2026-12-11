@@ -1,6 +1,11 @@
 # Microchip MCP9808 temperature sensor, I2C 0x18 (datasheet DS25095).
 # 16-bit registers, big endian, register pointer selected by the first byte.
 # Ambient temperature (0x05): 13-bit two's complement, 0.0625 C per count.
+#
+# To add a chip, copy this file and put it on a board with
+#   chip name=temp addr=0x18 def=mcp9808
+# reg <name> <addr> <bytes> <ro|rw|wo> <reset> [from=<key> mul= add= shift= mask=]
+# A register with from= holds round(key * mul + add) << shift, masked.
 chip MCP9808 digital temperature sensor
 unit 2
 endian be

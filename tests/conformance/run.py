@@ -520,7 +520,7 @@ def t_crash_recovery():
 
 
 
-# ---- QNX samples in development (pull request #1, adafruit-motorkit branch) ----
+# ---- The PCA9685 and motor HAT samples QNX merged on Dec 10, 2026 (#1, #10) ----
 
 def servo(ch):
     for x in part("servos")["servos"]:
@@ -530,7 +530,7 @@ def servo(ch):
 
 
 def t_pca9685():
-    """QNX's PCA9685 servo controller (pull request #1), run as its README runs it."""
+    """QNX's PCA9685 servo controller, run as its README runs it."""
     s = Sample("pca9685-servo-controller", "-f 50 0 0 305")
     wait_for("servo 0 to get a pulse train", lambda: servo(0)["signal"], 6)
     p, a0 = part("servos"), servo(0)["angle"]
@@ -553,11 +553,11 @@ def t_dc_motor():
     fwd = [v for v in seen if v > 0]
     back = [-v for v in seen if v < 0]
     expect(fwd and min(fwd) >= 24 and max(fwd) <= 40, "forward speeds %s, expected 25 to 39 %%" % fwd)
-    expect(back, "the motor never turned backwards")
-    # The sample asks for -75 % rising to -60 %; the library delivers the mirror
-    # image, 25 % to 40 % (finding M). Record what happened.
-    return ("motor 3 runs forwards at %d to %d %% and backwards at %d to %d %% (the sample asks for 75 to 60 %% "
-            "backwards: finding M)" % (min(fwd), max(fwd), min(back), max(back)))
+    # The sample asks for -75 % rising to -60 %. On the development branch the
+    # motor ran at 25 to 40 % instead (finding M); the merged library has abs().
+    expect(back and min(back) >= 59 and max(back) <= 76, "backward speeds %s, expected 75 down to 60 %%" % back)
+    return "motor 3 runs forwards at %d to %d %% and backwards at %d to %d %%, as the sample asks" % (
+        min(fwd), max(fwd), max(back), min(back))
 
 
 def t_stepper():
@@ -574,7 +574,7 @@ def t_stepper():
 
 
 def t_pca9685_findings():
-    """Findings H to L in the PCA9685 sample, and the same runs with docs/upstream/in-development/0005."""
+    """Findings H to L in the PCA9685 sample, and the same runs with docs/upstream/0005."""
     notes = []
     # H: no -f on a fresh chip. Auto-increment is still off, all four bytes land in LED0_ON_L.
     s = Sample("pca9685-servo-controller", "0 0 305")
@@ -627,11 +627,11 @@ def t_pca9685_findings():
     s = Sample("pca9685-servo-controller-fixed", "-f 20 0 0 305")
     out_has(s, "Failed to set frequency")
     s.stop()
-    return "; ".join(notes) + ". With patch 0005 all five are gone"
+    return "; ".join(notes) + ". With patch 0005 (pull request to QNX) all five are gone"
 
 
 def t_motor_kit_findings():
-    """Findings M and N in the motor_kit library, and the same runs with docs/upstream/in-development/0006."""
+    """Finding M as first reported and as QNX merged it; finding N, and the same runs with docs/upstream/0006."""
     def speeds(prog, throttles):
         ghost("start", "adafruit-dc-motor")
         s = Sample(prog, "3 " + " ".join(map(str, throttles)))
@@ -646,8 +646,8 @@ def t_motor_kit_findings():
     asked = [100, -100, -75, -10]
     got = speeds("motor-throttle", asked)
     expect(got == [100, 0, -25, -90], "QNX library: throttles %s gave speeds %s" % (asked, got))
-    fixed = speeds("motor-throttle-fixed", asked)
-    expect(fixed == asked, "patched library: throttles %s gave speeds %s" % (asked, fixed))
+    fixed = speeds("motor-throttle-merged", asked)
+    expect(fixed == asked, "merged library: throttles %s gave speeds %s" % (asked, fixed))
 
     def steps(prog, style, n):
         ghost("start", "adafruit-stepper")
@@ -666,7 +666,7 @@ def t_motor_kit_findings():
            "patched library: interleave -8 moved %s" % good)
     gdbl = steps("stepper-steps-fixed", "double", -4)
     expect(abs(gdbl["steps"] + 3.5) < 0.01 and gdbl["fwd"] == 0, "patched library: double -4 moved %s" % gdbl)
-    return ("M: throttle 100, -100, -75, -10 drives at %s %% (patched: %s); N: 8 half steps back lurch forward %d times "
+    return ("M: throttle 100, -100, -75, -10 drove at %s %% on the development branch, %s as QNX merged it; N: 8 half steps back lurch forward %d times "
             "and stall %d time(s), 4 double steps back end at %.1f steps instead of -3.5 (patched: clean, %.1f)"
             % (got, fixed, bad["fwd"], bad["slips"], dbl["steps"], gdbl["steps"]))
 
@@ -701,6 +701,9 @@ TESTS = [
     ("fastled-rgb-set", "fastled", "led-strip-matrix", strip_test("fastled-rgb-set")),
     ("fastled-color-temp", "fastled", "led-strip-matrix", strip_test("fastled-color-temp")),
     ("fastled-demo-reel", "fastled", "led-strip-matrix", strip_test("fastled-demo-reel")),
+    ("pca9685-servo-controller", "pca9685-servo-controller", "pca9685-servo-controller", t_pca9685),
+    ("adafruit-dc-motor-test", "adafruit-dc-motor", "adafruit-dc-stepper-hat", t_dc_motor),
+    ("adafruit-stepper-test", "adafruit-stepper", "adafruit-dc-stepper-hat", t_stepper),
 ]
 EXTRA = [
     ("fault-unplug", "light-sensor-bh1750", "(GhostBoard feature)", t_fault_unplug),
@@ -711,13 +714,7 @@ EXTRA = [
     ("pca9685-findings", "pca9685-servo-controller", "(GhostBoard feature)", t_pca9685_findings),
     ("motor-kit-findings", "adafruit-dc-motor", "(GhostBoard feature)", t_motor_kit_findings),
 ]
-# Samples QNX has in development: pull request #1 and the adafruit-motorkit branch.
-PREVIEW = [
-    ("pca9685-servo-controller", "pca9685-servo-controller", "pca9685-servo-controller (PR #1)", t_pca9685),
-    ("adafruit-dc-motor-test", "adafruit-dc-motor", "adafruit-dc-stepper-hat (branch)", t_dc_motor),
-    ("adafruit-stepper-test", "adafruit-stepper", "adafruit-dc-stepper-hat (branch)", t_stepper),
-]
-PREVIEW_DIRS = set(t[2] for t in PREVIEW)
+
 
 
 def main():
@@ -727,7 +724,7 @@ def main():
         i = args.index("--markdown")
         markdown = args[i + 1]
         del args[i:i + 2]
-    tests = [t for t in TESTS + PREVIEW + EXTRA if not args or any(a in t[0] for a in args)]
+    tests = [t for t in TESTS + EXTRA if not args or any(a in t[0] for a in args)]
     results = []
     for name, board, sample_dir, fn in tests:
         sys.stdout.write("%-24s " % name)
@@ -753,29 +750,23 @@ def main():
     except Exception:
         pass
 
-    official = [r for r in results if r[1] != "(GhostBoard feature)" and r[1] not in PREVIEW_DIRS]
-    preview = [r for r in results if r[1] in PREVIEW_DIRS]
+    official = [r for r in results if r[1] != "(GhostBoard feature)"]
     passed = sum(1 for r in official if r[2])
     dirs = sorted(set(r[1] for r in official))
     dirs_ok = [d for d in dirs if all(r[2] for r in official if r[1] == d)]
     print("\n%d of %d official sample programs pass (%d of %d sample projects)."
           % (passed, len(official), len(dirs_ok), len(dirs)))
-    if preview:
-        print("%d of %d samples QNX has in development run (pull request #1, adafruit-motorkit branch)."
-              % (sum(1 for r in preview if r[2]), len(preview)))
+
 
     if markdown:
         with open(markdown, "w") as f:
             f.write("# Conformance results\n\n")
             f.write("Generated by `tests/conformance/run.py` on %s. Do not edit by hand.\n\n" % time.strftime("%Y-%m-%d"))
-            f.write("Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `fb1f9df`, "
+            f.write("Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, "
                     "built unmodified.\n\n")
             f.write("**%d of %d official sample programs pass** (%d of %d sample projects).\n\n"
                     % (passed, len(official), len(dirs_ok), len(dirs)))
-            if preview:
-                f.write("**%d of %d samples QNX has in development run**: the PCA9685 servo controller of pull request #1 "
-                        "(`bec0353`) and the Adafruit DC & Stepper Motor HAT samples of the `adafruit-motorkit` branch "
-                        "(`3d53756`), built unmodified.\n\n" % (sum(1 for r in preview if r[2]), len(preview)))
+
             f.write("| Program | QNX sample project | Result | What was checked |\n|---|---|---|---|\n")
             for name, sample_dir, ok, note in results:
                 f.write("| `%s` | %s | %s | %s |\n" % (name, sample_dir, "pass" if ok else "**FAIL**",

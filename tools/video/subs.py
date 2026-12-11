@@ -77,9 +77,9 @@ def main():
     start_of = {name: t for t, name, _ in segs}
     said = blocks()
     order = [name for _, name, _ in segs if name in said]
-    missing = [n for n in said if n not in start_of]
-    if missing:
-        sys.exit("voiceover.txt names segments that build.sh does not have: %s" % ", ".join(missing))
+    for n in said:
+        if n not in start_of:
+            print("(%s is not in this cut, its line is left out)" % n)
     tele, cap, n = [], [], 0
     for i, name in enumerate(order):
         t0 = start_of[name] + LEAD

@@ -334,9 +334,9 @@ def scene_rover():
 
 def scene_servo():
     ghost("start", "pca9685-servo-controller")
-    r = Recorder("servo-pr1", "QNX's PCA9685 servo sample, not yet released: leave out -f and a channel sticks on")
+    r = Recorder("servo-pr1", "QNX's PCA9685 servo sample: leave out -f and a channel sticks on")
     r.start()
-    r.caption("QNX's PCA9685 servo controller, from pull request #1 (not merged yet), unmodified on QNX 8.0.")
+    r.caption("QNX's PCA9685 servo controller (merged Dec 10 as pull request #1), unmodified on QNX 8.0.")
     r.run("pca9685-servo-controller", "-f 50 0 0 205")
     r.wait_exit("pca9685-servo-controller")
     r.caption("As the README says: 50 Hz, servo 0 to 45 degrees.")
@@ -351,7 +351,7 @@ def scene_servo():
     r.caption("Channel 0 is now at 99.98 % duty: stale values in the registers the write never reached. No servo can follow that.")
     r.wait_exit("pca9685-servo-controller")
     time.sleep(1.0)
-    r.caption("With patch 0005 (auto-increment on from the start):")
+    r.caption("With the fix sent to QNX as pull request #11 (auto-increment on from the start):")
     r.run("pca9685-servo-controller-fixed", "0 0 305")
     r.wait_exit("pca9685-servo-controller-fixed")
     r.run("pca9685-servo-controller-fixed", "-f 50 0 0 305")
@@ -365,9 +365,9 @@ def scene_servo():
 
 def scene_motor():
     ghost("start", "motor-hat-demo")
-    r = Recorder("motor-reverse", "QNX's motor library, not yet released: 10 % reverse runs at 90 %, full reverse stops")
+    r = Recorder("motor-reverse", "QNX's motor library before release: 10 % reverse ran at 90 %, full reverse stopped")
     r.start()
-    r.caption("QNX's library for the Adafruit DC & Stepper Motor HAT, still in development, on QNX 8.0. The HAT is virtual.")
+    r.caption("QNX's library for the Adafruit DC & Stepper Motor HAT, as it was before release, on QNX 8.0. The HAT is virtual.")
     r.run("motor-throttle", "3 50 -10 -100")
     r.wait_out("throttle 50: set")
     r.caption("Throttle 50: forwards at 50 %. Correct.")
@@ -376,20 +376,20 @@ def scene_motor():
     r.wait_out("throttle -100: set")
     r.caption("Throttle -100, full reverse: the motor stops. A negative duty cycle wrapped when it became a uint16_t.")
     r.wait_exit("motor-throttle")
-    r.caption("With abs() restored (patch 0006):")
-    r.run("motor-throttle-fixed", "3 50 -10 -100")
+    r.caption("The library as QNX merged it on Dec 10, with abs() in that line:")
+    r.run("motor-throttle-merged", "3 50 -10 -100")
     r.wait_out("throttle -10: set")
     r.caption("-10 % is -10 %.")
     r.wait_out("throttle -100: set")
     r.caption("And full reverse is full reverse.")
-    r.wait_exit("motor-throttle-fixed")
+    r.wait_exit("motor-throttle-merged")
     time.sleep(0.5)
     return r
 
 
 def scene_stepper():
     ghost("start", "motor-hat-demo")
-    r = Recorder("stepper-backwards", "QNX's stepper library, not yet released: stepping backwards, it lurches forwards")
+    r = Recorder("stepper-backwards", "QNX's stepper library: stepping backwards past the start, it lurches forwards")
     r.start()
     r.caption("Eight half steps backwards from the start, with QNX's motor library as written. Watch the rotor.")
     r.run("stepper-steps", "interleave -8 500")
@@ -398,7 +398,7 @@ def scene_stepper():
               "C's / rounds toward zero, Python's // rounds down.")
     r.wait_exit("stepper-steps")
     time.sleep(0.5)
-    r.caption("The same eight half steps with patch 0006 (round down, as the Python original does):")
+    r.caption("The same eight half steps with the fix sent to QNX as pull request #12 (round down, as Python does):")
     r.run("stepper-steps-fixed", "interleave -8 500")
     r.wait_out("stepped", 15)
     r.caption("Backwards all the way.")
@@ -407,7 +407,29 @@ def scene_stepper():
     return r
 
 
-SCENES = [("button", scene_button), ("sht3x-noise", scene_sht3x), ("crash", scene_crash),
+def scene_proof():
+    ghost("start", "led-button")
+    r = Recorder("qnx-proof", "This is QNX 8.0: GhostBoard's drivers are QNX processes, and QNX's own sample runs unmodified")
+    r.start()
+    r.caption("A QNX 8.0 target in QEMU. Every command below runs on it.")
+    r.shell("uname -a", "sh", "uname -a")
+    time.sleep(2.2)
+    r.caption("GhostBoard's virtual hardware: three QNX processes, started and watched by QNX's SLM.")
+    r.shell('pidin -F "%a %N" | grep -E "slm|ghost"', "sh", 'pidin -F "%a %N" | grep -E "slm|ghost"')
+    time.sleep(2.8)
+    r.caption("They answer on the Raspberry Pi's own device paths: GPIO, I2C and SPI.")
+    r.shell("ls /dev/gpio/msg /dev/i2c1 /dev/io-spi", "sh", "ls /dev/gpio/msg /dev/i2c1 /dev/io-spi")
+    time.sleep(2.8)
+    r.caption("QNX's own led-button sample, unmodified. Press the virtual button: the LED is on while it is held.")
+    r.run("led-button")
+    time.sleep(1.5)
+    for hold in (900, 900):
+        setv("btn1", "click", hold)
+        time.sleep(1.7)
+    return r
+
+
+SCENES = [("qnx-proof", scene_proof), ("button", scene_button), ("sht3x-noise", scene_sht3x), ("crash", scene_crash),
           ("relay", scene_relay), ("rover", scene_rover), ("servo-pr1", scene_servo),
           ("motor-reverse", scene_motor), ("stepper-backwards", scene_stepper)]
 

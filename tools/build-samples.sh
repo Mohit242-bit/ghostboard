@@ -54,14 +54,15 @@ b fastled-demo-reel    $H/led-strip-matrix/mini_fastled/demo-reel-100/demo-reel-
 # libraries (docs/upstream/*.patch). The official samples above use the
 # libraries exactly as QNX ships them.
 P=build/patched
-rm -rf "$P" && mkdir -p "$P" && cp -r $H/common $H/temp-humidity-sht3x $H/mcp-3008-joystick $H/eletromagnet-relay "$P/" && (cd "$P" && for f in ../../docs/upstream/*.patch; do patch -s -p1 < "$f"; done)
+rm -rf "$P" && mkdir -p "$P" && cp -r $H/common $H/temp-humidity-sht3x $H/mcp-3008-joystick $H/eletromagnet-relay \
+    $H/pca9685-servo-controller $H/adafruit-dc-stepper-hat "$P/" && (cd "$P" && for f in ../../docs/upstream/*.patch; do patch -s -p1 < "$f"; done)
 GPIO=$P/common/rpi_gpio/rpi_gpio.c
 I2C=$P/common/rpi_i2c/rpi_i2c.c
 INC="-I$P/common/system/gpio -I$P/common/rpi_gpio/public -I$P/common/rpi_i2c/public -I$P/common/rpi_spi/public"
 # GhostBoard's own example: a robot program built only on QNX's client libraries.
 b rover                examples/rover/rover.c $GPIO $I2C
 b mcp9808              examples/chip-demo/mcp9808.c $I2C
-# Samples with a fix applied (docs/upstream/0002 to 0004), built against the
+# Samples with a fix applied (docs/upstream/0002 to 0006), built against the
 # official libraries so the fix is the only difference: the tests compare
 # each with the original.
 b temp-humidity-sht3x-crc $P/temp-humidity-sht3x/c/src/temp-humidity-sht3x.c $H/common/rpi_i2c/rpi_i2c.c
@@ -69,28 +70,23 @@ b mcp3008-joystick-checked $P/mcp-3008-joystick/c/src/mcp-3008-joystick.c $H/com
 b eletromagnet-relay-fixed $P/eletromagnet-relay/c/src/eletromagnet-relay.c $H/common/rpi_gpio/rpi_gpio.c
 b i2c_lock_repro        tests/target/i2c_lock_repro.c $H/common/rpi_i2c/rpi_i2c.c
 
-# QNX's samples in development (see tools/fetch-third-party.sh), built
-# unmodified: the PCA9685 servo controller of pull request #1 and the
-# Adafruit DC & Stepper Motor HAT samples of the adafruit-motorkit branch.
-N1=third_party/hcs-pr1
+# The samples QNX merged on Dec 10, 2026, built unmodified like the others: the
+# PCA9685 servo controller (pull request #1) and the Adafruit DC & Stepper
+# Motor HAT programs (pull request #10).
+KIT_INC="-I$H/adafruit-dc-stepper-hat/c/public -I$H/pca9685-servo-controller/c/public -I$H/common/rpi_i2c/public"
+KIT_LIB="$H/pca9685-servo-controller/c/lib/pca9685.c $H/common/rpi_i2c/rpi_i2c.c"
+b pca9685-servo-controller $KIT_INC $H/pca9685-servo-controller/c/bin/pca9685-servo-controller.c $KIT_LIB
+b adafruit-dc-motor-test   $KIT_INC $H/adafruit-dc-stepper-hat/c/motor/adafruit-dc-hat.c $H/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b adafruit-stepper-test    $KIT_INC $H/adafruit-dc-stepper-hat/c/stepper/adafruit-stepper-hat.c $H/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+# Our probes of the motor library: motor-throttle as we first tested it (the
+# development branch, before the abs() fix) and as QNX merged it; stepper-steps
+# as merged and with docs/upstream/0006.
 NM=third_party/hcs-motorkit
-b pca9685-servo-controller -I$N1/pca9685-servo-controller/c/public -I$N1/common/rpi_i2c/public \
-    $N1/pca9685-servo-controller/c/bin/pca9685-servo-controller.c $N1/pca9685-servo-controller/c/lib/pca9685.c $N1/common/rpi_i2c/rpi_i2c.c
-KIT_INC="-I$NM/adafruit-dc-stepper-hat/c/public -I$NM/pca9685-servo-controller/c/public -I$NM/common/rpi_i2c/public"
-KIT_LIB="$NM/pca9685-servo-controller/c/lib/pca9685.c $NM/common/rpi_i2c/rpi_i2c.c"
-b adafruit-dc-motor-test $KIT_INC $NM/adafruit-dc-stepper-hat/c/motor/adafruit-dc-hat.c $NM/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
-b adafruit-stepper-test  $KIT_INC $NM/adafruit-dc-stepper-hat/c/stepper/adafruit-stepper-hat.c $NM/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
-# Our probes of the motor_kit library, as QNX wrote it and with the fixes of
-# docs/upstream/in-development applied (to a copy).
-b motor-throttle         $KIT_INC tests/target/motor_throttle.c $NM/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
-b stepper-steps          $KIT_INC tests/target/stepper_steps.c $NM/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
-D=build/patched-dev
-rm -rf "$D" && mkdir -p "$D/pr1" "$D/motorkit" && cp -r $N1/pca9685-servo-controller "$D/pr1/" && cp -r $NM/adafruit-dc-stepper-hat "$D/motorkit/" \
-    && (cd "$D/pr1" && patch -s -p1 < ../../../docs/upstream/in-development/0005-pca9685-start-from-power-up-state.patch) \
-    && (cd "$D/motorkit" && patch -s -p1 < ../../../docs/upstream/in-development/0006-motor-kit-reverse-and-backward-steps.patch)
-b pca9685-servo-controller-fixed -I$D/pr1/pca9685-servo-controller/c/public -I$N1/common/rpi_i2c/public \
-    $D/pr1/pca9685-servo-controller/c/bin/pca9685-servo-controller.c $D/pr1/pca9685-servo-controller/c/lib/pca9685.c $N1/common/rpi_i2c/rpi_i2c.c
-b motor-throttle-fixed   $KIT_INC tests/target/motor_throttle.c $D/motorkit/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
-b stepper-steps-fixed    $KIT_INC tests/target/stepper_steps.c $D/motorkit/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b motor-throttle         -I$NM/adafruit-dc-stepper-hat/c/public $KIT_INC tests/target/motor_throttle.c $NM/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b motor-throttle-merged  $KIT_INC tests/target/motor_throttle.c $H/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b stepper-steps          $KIT_INC tests/target/stepper_steps.c $H/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b stepper-steps-fixed    $KIT_INC tests/target/stepper_steps.c $P/adafruit-dc-stepper-hat/c/lib/motor_kit.c $KIT_LIB
+b pca9685-servo-controller-fixed -I$P/pca9685-servo-controller/c/public -I$H/common/rpi_i2c/public \
+    $P/pca9685-servo-controller/c/bin/pca9685-servo-controller.c $P/pca9685-servo-controller/c/lib/pca9685.c $H/common/rpi_i2c/rpi_i2c.c
 echo "samples built: $ok, failed: $bad"
 [ $bad -eq 0 ]

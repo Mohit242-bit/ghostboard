@@ -6,8 +6,8 @@ GhostBoard is Apache-2.0. This file records everything it depends on or learned 
 
 | What | Source | Licence | Used for |
 |---|---|---|---|
-| QNX Raspberry-Pi-Hardware-Component-Samples (pinned commit fb1f9df) | github.com/qnx/Raspberry-Pi-Hardware-Component-Samples | Apache-2.0 | The conformance suite: the sample programs and their client libraries |
-| The same repository at two unreleased commits: pull request #1 (`bec0353`) and the `adafruit-motorkit` branch (`3d53756`) | same | Apache-2.0 (BlackBerry); the motor library notes it is based on Adafruit's MIT-licensed CircuitPython code | QNX's in-development PCA9685 and motor HAT samples, run unmodified |
+| QNX Raspberry-Pi-Hardware-Component-Samples (pinned commit 4d3db29, which includes the PCA9685 and motor HAT samples merged on Dec 10, 2026) | github.com/qnx/Raspberry-Pi-Hardware-Component-Samples | Apache-2.0 | The conformance suite: the sample programs and their client libraries |
+| The same repository's `adafruit-motorkit` branch (`3d53756`), the motor library before it was merged | same | Apache-2.0 (BlackBerry); the library notes it is based on Adafruit's MIT-licensed CircuitPython code | Reproducing finding M as first reported (it is fixed in the merged library) |
 | `sys/rpi_gpio.h` (inside the samples repo) | same | QNX licence notice (free for evaluation and non-commercial use) | The GPIO message protocol |
 | QNX SDP 8.0 headers and libraries | QNX Everywhere | QNX non-commercial licence | Building the QNX binaries |
 

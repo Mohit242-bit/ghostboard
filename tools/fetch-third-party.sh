@@ -8,10 +8,10 @@
 # SPDX-License-Identifier: Apache-2.0
 set -e
 cd "$(dirname "$0")/.."
-# QNX publishes the samples on GitHub (a superset of the older GitLab copy:
-# it adds the eletromagnet-relay sample).
+# QNX publishes the samples on GitHub (a superset of the older GitLab copy).
+# The pin includes the PCA9685 and motor HAT samples merged on Dec 10, 2026.
 URL=https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples.git
-PIN=fb1f9dfeeee15b5e1fbc0b986a141633ebe44775
+PIN=4d3db29046f3a732508f976bcb94970326838aba
 mkdir -p third_party
 if [ ! -d third_party/hcs/.git ]; then
     git clone -q "$URL" third_party/hcs
@@ -21,14 +21,13 @@ git -C third_party/hcs fetch -q origin
 git -C third_party/hcs checkout -q "$PIN"
 echo "Raspberry-Pi-Hardware-Component-Samples at $PIN"
 
-# Samples QNX has in development, not merged yet, also pinned:
-#   hcs-pr1       the PCA9685 servo controller of pull request #1
-#   hcs-motorkit  the Adafruit DC & Stepper Motor HAT samples (adafruit-motorkit branch)
+# The motor HAT library as it stood on its development branch, before it was
+# merged: tests/target/motor_throttle.c is also built against it, to show the
+# reverse-throttle defect as first reported (finding M, fixed in the merge).
 pin() { # pin <directory> <commit>
     [ -d "$1/.git" ] || { git init -q "$1" && git -C "$1" remote add origin "$URL"; }
     git -C "$1" fetch -q --depth 1 origin "$2"
     git -C "$1" checkout -q "$2"
     echo "$(basename "$1") at $2"
 }
-pin third_party/hcs-pr1 bec035364e82519ebdd8993087686b47910e8a18
 pin third_party/hcs-motorkit 3d537561d149d8a1d6c2bfb44244864f600c4f65

@@ -1,5 +1,11 @@
 [
  {
+  "name": "qnx-proof",
+  "title": "This is QNX 8.0: GhostBoard's drivers are QNX processes, and QNX's own sample runs unmodified",
+  "duration": 14.428,
+  "recorded": "2026-12-11"
+ },
+ {
   "name": "button",
   "title": "A button press reaches QNX's led-button sample as a pulse",
   "duration": 8.758,
@@ -31,20 +37,20 @@
  },
  {
   "name": "servo-pr1",
-  "title": "QNX's PCA9685 servo sample, not yet released: leave out -f and a channel sticks on",
-  "duration": 12.237,
-  "recorded": "2026-12-10"
+  "title": "QNX's PCA9685 servo sample: leave out -f and a channel sticks on",
+  "duration": 12.104,
+  "recorded": "2026-12-11"
  },
  {
   "name": "motor-reverse",
-  "title": "QNX's motor library, not yet released: 10 % reverse runs at 90 %, full reverse stops",
-  "duration": 14.461,
-  "recorded": "2026-12-10"
+  "title": "QNX's motor library before release: 10 % reverse ran at 90 %, full reverse stopped",
+  "duration": 14.502,
+  "recorded": "2026-12-11"
  },
  {
   "name": "stepper-backwards",
-  "title": "QNX's stepper library, not yet released: stepping backwards, it lurches forwards",
-  "duration": 14.977,
-  "recorded": "2026-12-10"
+  "title": "QNX's stepper library: stepping backwards past the start, it lurches forwards",
+  "duration": 14.98,
+  "recorded": "2026-12-11"
  }
 ]

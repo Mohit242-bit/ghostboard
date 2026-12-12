@@ -144,11 +144,46 @@ These come from the models alone and need a physical board to confirm.
 </details>
 
 <details>
+<summary><b>Fault campaign</b> (10 programs against every fault, run on QNX 8.0)</summary>
+
+### Fault campaign
+
+Each program ran on a healthy virtual board. Then GhostBoard injected one fault and changed the input, and then cleared the fault. Run on 2026-12-12 from a fresh clone with `tests/chaos/campaign.py`; the faults are seeded, so a run can be repeated exactly.
+
+| Program | unplugged | nack | bitflip | stuck | glitch |
+|---|---|---|---|---|---|
+| `light-sensor-bh1750` | **exits**, no recovery | **exits**, no recovery | **silent corruption** | **stale** |  |
+| `temp-humidity-sht3x` | detected | detected | **silent corruption** | **stale** |  |
+| `temp-humidity-sht3x-crc` | detected | detected | detected | **stale** |  |
+| `pcf8591-10kpot` | **exits**, no recovery | **exits**, no recovery | **silent corruption** | **stale** |  |
+| `imu-bno055` | detected | detected | **silent corruption** | **stale** |  |
+| `mcp3008-joystick` | **silent corruption** | **silent corruption** | **silent corruption** | **stale** |  |
+| `mcp3008-joystick-checked` | detected | detected | **corruption, partly reported** | **stale** |  |
+| `mcp9808 (GhostBoard example)` | detected | detected | tolerated | **stale** |  |
+| `ultrasonic` | **silent corruption**, no recovery |  |  |  | **silent corruption**, no recovery |
+| `pir-sensor` | tolerated |  |  |  | **silent corruption** |
+
+Findings C to F come from this table. Some cells are limits of the part, not defects: the BH1750 and BNO055 send no checksum, so no program can catch a flipped bit from them, and no program here notices a frozen value (*stuck*), GhostBoard's own example included.
+
+Outcomes: *tolerated* (only correct values), *detected* (reported the failure, printed no wrong value), *stale* (kept the old value, reported nothing), *silent corruption* (printed a wrong value as valid), *hang* (stopped and never came back), *exits* (the program ended). "no recovery" means the program did not show the right value within 6 s of the fault being cleared.
+
+- `temp-humidity-sht3x`: the sensor sends a CRC with each value
+- `temp-humidity-sht3x-crc`: the same sample with docs/upstream/0002 applied: it checks the CRC
+- `pcf8591-10kpot`: prints only when the value changes
+- `mcp3008-joystick`: SPI: no acknowledge, so a missing chip cannot be told from a reading
+- `mcp3008-joystick-checked`: the same sample with docs/upstream/0003 applied: it checks the null bit the chip sends
+- `mcp9808 (GhostBoard example)`: GhostBoard's reference example: patched client library, two reads must agree, range check
+- `ultrasonic`: tolerance 6 cm: single readings jitter in a VM
+- `pir-sensor`: nobody moves during the test, so any motion report is false. A missing PIR reads as no motion, which the sample cannot tell apart: graded tolerated, but worth knowing
+
+</details>
+
+<details>
 <summary><b>Every result</b> (31 QNX samples and 9 GhostBoard checks, run on QNX 8.0)</summary>
 
 ### Every result
 
-Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, built unmodified.
+Run on 2026-12-12 from a fresh clone of this repository. Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, built unmodified.
 
 **31 of 31 official sample programs pass** (25 of 25 sample projects).
 
@@ -179,14 +214,14 @@ Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Com
 | `mcp3008-joystick` | mcp-3008-joystick | pass | 10-bit ADC returns 512/512 centred, then 1000/20 |
 | `joystick-matrix-game` | joystick-matrix-game | pass | two SPI devices on one bus: the stick moves the picture on the matrix |
 | `ws281x-rainbow` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (9 colours seen on the first 32 LEDs) |
-| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (193 colours seen on the first 32 LEDs) |
-| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (199 colours seen on the first 32 LEDs) |
-| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (255 colours seen on the first 32 LEDs) |
+| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (204 colours seen on the first 32 LEDs) |
+| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (215 colours seen on the first 32 LEDs) |
+| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (254 colours seen on the first 32 LEDs) |
 | `pca9685-servo-controller` | pca9685-servo-controller | pass | 50 Hz PWM; servo 0 turns to 89 degrees (305 counts, 1.49 ms), servo 1 to 135 degrees (410 counts, 2.00 ms) |
 | `adafruit-dc-motor-test` | adafruit-dc-stepper-hat | pass | motor 3 runs forwards at 25 to 39 % and backwards at 75 to 60 %, as the sample asks |
 | `adafruit-stepper-test` | adafruit-dc-stepper-hat | pass | stepper port 1 turns 200 full steps (one revolution) forwards and back to the start, no stall |
 | `fault-unplug` | (GhostBoard feature) | pass | unplugging the sensor makes the bus NACK and the sample report the failure |
-| `rover` | (GhostBoard feature) | pass | drove 1.8 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `rover` | (GhostBoard feature) | pass | drove 1.6 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
 | `chip-mcp9808` | (GhostBoard feature) | pass | chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly |
 | `crash-recovery` | (GhostBoard feature) | pass | killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C) |
 | `freeze` | (GhostBoard feature) | pass | froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin), and ghost why followed that chain to the stopped ghostd; thawed, it went on and read 31.50 C |

@@ -12,7 +12,9 @@ the Pi's I2C controller (src/bsp/bsc.c). This script:
    src/bsp/fixes.patch applied:
      preempt  the driver's thread is held for 2 ms just after it starts a
               transfer, as when a higher-priority thread is ready then;
-     clkt     the sensor holds the clock past the controller's timeout.
+     clkt     the sensor holds the clock past the controller's timeout,
+              from the start, and in the middle of a run while the light
+              changes.
 
 Usage:
     make bsp && tools/ghost up && tools/ghost deploy
@@ -70,6 +72,25 @@ def fault_run(driver, fault):
         ghost("bsc", "none")
 
 
+def stale_run(driver):
+    """The sample is running at 300 lx when the clock fault starts; then the light moves to 1234 lx.
+
+    Returns what the sample printed, and what it prints once the fault is gone
+    (which shows the sensor really was at 1234 lx)."""
+    ghost("start", "light-sensor-bh1750", driver=driver)
+    ghost("sh", "rm -f /data/ghostboard/bsc.fault")
+    try:
+        out = ghost("sh", "cd /tmp && (/data/ghostboard/samples/light-sensor-bh1750 >/tmp/bsp-stale.out 2>&1 &); "
+                    "sleep 1.5; echo clkt >/data/ghostboard/bsc.fault; sleep 0.5; "
+                    "curl -fsS 'http://127.0.0.1:8080/api/set?part=light&key=lux&value=1234' >/dev/null; "
+                    "sleep 2; slay -f light-sensor-bh1750 >/dev/null 2>&1; sleep 0.3; cat /tmp/bsp-stale.out",
+                    driver=driver)
+    finally:
+        ghost("bsc", "none")
+    after = ghost("run", "light-sensor-bh1750", "1", driver=driver)
+    return out, after
+
+
 def check_faults():
     rows = []
 
@@ -89,11 +110,23 @@ def check_faults():
     zeros = len(re.findall(r"^lux: 0$", out, re.M))
     ok = zeros >= 1 and "Failed" not in out and not wire
     rows.append(("clkt", "as published", ok,
-                 "no byte crossed the bus, and the sample printed `lux: 0` %d times with no error" % zeros))
+                 "the sensor sent no data, and the sample printed `lux: 0` %d times with no error" % zeros))
 
     out, wire, tmo = fault_run("bsp-fixed", "clkt")
     ok = "Failed to" in out and not wire
     rows.append(("clkt", "with fixes.patch", ok,
+                 "the sample was told: `%s`" % next((l for l in out.splitlines() if "Failed" in l), "?")))
+
+    out, after = stale_run("bsp")
+    lines = [l for l in out.splitlines() if l.strip()]
+    ok = (len(lines) >= 10 and all(l == "lux: 300" for l in lines) and "lux: 1234" in after)
+    rows.append(("clkt, mid-run", "as published", ok,
+                 "the light went from 300 to 1234 lx; all %d readings said `lux: 300`, the last real reading, "
+                 "with no error (with the fault gone: `%s`)" % (len(lines), (after.splitlines() or ["?"])[0])))
+
+    out, after = stale_run("bsp-fixed")
+    ok = "Failed to" in out and "lux: 1234" not in out and "lux: 1234" in after
+    rows.append(("clkt, mid-run", "with fixes.patch", ok,
                  "the sample was told: `%s`" % next((l for l in out.splitlines() if "Failed" in l), "?")))
     return rows
 

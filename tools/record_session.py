@@ -429,9 +429,62 @@ def scene_proof():
     return r
 
 
+def scene_pi4():
+    os.environ["GHOST_I2C"] = "bsp"         # QNX's own Raspberry Pi 4 I2C driver (make bsp)
+    try:
+        ghost("start", "light-sensor-bh1750")
+        ghost("bsc", "none")
+        r = Recorder("pi4-driver", "QNX's own Raspberry Pi 4 I2C driver on GhostBoard, and two faults it mishandles")
+        r.start()
+        r.caption("In place of GhostBoard's I2C driver: QNX's own Raspberry Pi 4 driver, i2c-bcm2711, built unchanged.")
+        r.shell('pidin -F "%a %N" | grep -E "ghostd|bcm2711"', "sh", 'pidin -F "%a %N" | grep -E "ghostd|bcm2711"')
+        time.sleep(2.2)
+        r.caption("It drives our model of the Pi's I2C chip, register by register. The light sensor reads 300 lux.")
+        r.run("light-sensor-bh1750")
+        r.wait_out("lux: 300")
+        time.sleep(2.6)
+
+        moved = [1e9]
+        failed = [1e9]
+
+        def wrong(line, t):
+            if t >= moved[0] + 0.4 and line.strip() == "lux: 300":
+                return "stale: the sensor reads 1234 lux"
+            if t >= failed[0] and "Input/output error" in line:
+                return "the sensor did answer: read [05 C9], 1234 lux"
+            return None
+        r.check = wrong
+        r.caption("Fault 1: the sensor holds the clock past the controller's timeout. Then the light goes up to 1234 lux.")
+        r.shell("tools/ghost bsc clkt", "bsc", "clkt")
+        time.sleep(0.8)
+        setv("light", "lux", 1234)
+        moved[0] = r.now()
+        time.sleep(2.2)
+        r.caption("No data comes back, yet the driver reports success: the sample keeps printing the old reading.")
+        time.sleep(3.4)
+        r.stop_program("light-sensor-bh1750")
+        r.shell("tools/ghost bsc none", "bsc", "none")
+        time.sleep(0.3)
+        r.caption("Fault 2: the driver's thread is held for 2 ms just after it starts a transfer.")
+        r.run("light-sensor-bh1750")
+        r.wait_out("lux: 1234")
+        time.sleep(2.4)
+        failed[0] = r.now()
+        r.shell("tools/ghost bsc preempt 2000", "bsc", "preempt", "2000")
+        r.wait_exit("light-sensor-bh1750")
+        r.caption("The sensor answered (see the bus log), but the driver missed its own wake-up and reported an error.")
+        time.sleep(3.4)
+        ghost("bsc", "none")
+        r.caption("Both are in the BSP's I2C driver, not in the QNX OS. A 15-line fix removes both.")
+        time.sleep(2.8)
+        return r
+    finally:
+        os.environ.pop("GHOST_I2C", None)
+
+
 SCENES = [("qnx-proof", scene_proof), ("button", scene_button), ("sht3x-noise", scene_sht3x), ("crash", scene_crash),
           ("relay", scene_relay), ("rover", scene_rover), ("servo-pr1", scene_servo),
-          ("motor-reverse", scene_motor), ("stepper-backwards", scene_stepper)]
+          ("motor-reverse", scene_motor), ("stepper-backwards", scene_stepper), ("pi4-driver", scene_pi4)]
 
 
 def main():

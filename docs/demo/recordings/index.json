@@ -52,5 +52,11 @@
   "title": "QNX's stepper library: stepping backwards past the start, it lurches forwards",
   "duration": 14.98,
   "recorded": "2026-12-11"
+ },
+ {
+  "name": "pi4-driver",
+  "title": "QNX's own Raspberry Pi 4 I2C driver on GhostBoard, and two faults it mishandles",
+  "duration": 23.005,
+  "recorded": "2026-12-13"
  }
 ]

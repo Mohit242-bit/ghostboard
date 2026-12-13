@@ -33,6 +33,8 @@
  *                 after its address: the controller sets CLKT and ends the
  *                 transfer with no data moved;
  *   none          no fault.
+ * A line with the word `trace` also logs every register access and every
+ * event on the wire to stderr, timed from the start of each transfer.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -43,6 +45,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,6 +100,8 @@ static struct {
     off_t     fault_size;
     unsigned  preempt_us;
     int       clkt_fault;
+    int       trace;
+    uint64_t  t0;                   /* start of the transfer being traced */
     unsigned long transfers, injected;
 } m = {
     .mu = PTHREAD_MUTEX_INITIALIZER,
@@ -104,6 +109,28 @@ static struct {
     .div = 0x05DC, .del = 0x00300030, .clkt = 0x40,   /* reset values */
     .masked = 1, .coid = -1,
 };
+
+static uint64_t now_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+static const char *const reg_names[] = {"C", "S", "DLEN", "A", "FIFO", "DIV", "DEL", "CLKT"};
+
+/* Called locked. */
+static void trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void trace(const char *fmt, ...)
+{
+    if (!m.trace) return;
+    char line[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "bsc-trace %8.1f us  %s\n", (double)(now_ns() - m.t0) / 1000.0, line);
+}
 
 static uint32_t status(void)
 {
@@ -127,9 +154,10 @@ static void read_faults(void)
 {
     struct stat st;
     if (stat(m.fault_path, &st) == -1) {
-        if (m.preempt_us || m.clkt_fault) fprintf(stderr, "bsc: faults cleared\n");
+        if (m.preempt_us || m.clkt_fault || m.trace) fprintf(stderr, "bsc: faults cleared\n");
         m.preempt_us = 0;
         m.clkt_fault = 0;
+        m.trace = 0;
         m.fault_size = -1;
         return;
     }
@@ -149,7 +177,9 @@ static void read_faults(void)
     unsigned us;
     if (sscanf(line, "preempt %u", &us) == 1) m.preempt_us = us;
     else if (!strncmp(line, "clkt", 4)) m.clkt_fault = 1;
-    fprintf(stderr, "bsc: fault now: %s\n", m.preempt_us ? "preempt" : m.clkt_fault ? "clkt" : "none");
+    m.trace = strstr(line, "trace") != NULL;
+    fprintf(stderr, "bsc: fault now: %s%s\n", m.preempt_us ? "preempt" : m.clkt_fault ? "clkt" : "none",
+            m.trace ? ", register trace on" : "");
 }
 
 /* ----------------------------------------------------------- the ghostd side */
@@ -175,13 +205,6 @@ static int ghostd_xfer(unsigned addr, const uint8_t *tx, unsigned txlen, uint8_t
 }
 
 /* ------------------------------------------------------------ the bus thread */
-
-static uint64_t now_ns(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
-}
 
 /* Let `bits` SCL periods pass on the wire. Called locked; returns 0 if the
  * transfer was abandoned meanwhile. */
@@ -219,6 +242,7 @@ static void *bus_main(void *arg)
         unsigned gen = m.gen, addr = m.a, n = m.left;
         int rd = m.rd;
         if (n > GB_IPC_MAX_DATA) n = GB_IPC_MAX_DATA;
+        trace("wire: START, address 0x%02X %s", addr, rd ? "read" : "write");
         if (!wire(9, gen)) continue;                           /* START and the address byte */
         if (m.clkt_fault) {
             m.injected++;
@@ -231,9 +255,11 @@ static void *bus_main(void *arg)
             int nack = ghostd_xfer(addr, NULL, 0, buf, n);
             pthread_mutex_lock(&m.mu);
             if (gen != m.gen) continue;
-            if (nack) { finish(gen, S_ERR); continue; }
+            if (nack) { trace("wire: no ACK"); finish(gen, S_ERR); continue; }
+            trace("wire: ACK");
             for (unsigned i = 0; i < n; i++) {
                 if (!wire(9, gen)) goto abandoned;
+                trace("wire: byte 0x%02X in, to the FIFO", buf[i]);
                 while (m.count == FIFO_SIZE && gen == m.gen) pthread_cond_wait(&m.cv, &m.mu);
                 if (gen != m.gen) goto abandoned;
                 m.fifo[(m.head + m.count++) % FIFO_SIZE] = buf[i];
@@ -249,6 +275,7 @@ static void *bus_main(void *arg)
                 m.count--;
                 m.left--;
                 pthread_cond_broadcast(&m.cv);
+                trace("wire: byte 0x%02X out, from the FIFO", buf[i]);
                 if (!wire(9, gen)) goto abandoned;
             }
             pthread_mutex_unlock(&m.mu);
@@ -258,6 +285,7 @@ static void *bus_main(void *arg)
             if (nack) { finish(gen, S_ERR); continue; }
         }
         if (!wire(1, gen)) continue;                           /* STOP */
+        trace("wire: STOP; S gets DONE");
         finish(gen, 0);
     abandoned:;
     }
@@ -324,6 +352,7 @@ uint32_t gb_bsc_in32(uintptr_t addr)
     case R_DEL:  v = m.del; break;
     case R_CLKT: v = m.clkt; break;
     }
+    if (addr - m.base <= R_CLKT) trace("in32  %-4s -> 0x%04X", reg_names[(addr - m.base) / 4], v);
     pthread_mutex_unlock(&m.mu);
     return v;
 }
@@ -340,6 +369,7 @@ void gb_bsc_out32(uintptr_t addr, uint32_t v)
         if (!(m.c & C_I2CEN) && (m.s & S_TA)) { m.s &= ~S_TA; m.gen++; }   /* disabling stops the transfer */
         if ((v & C_ST) && (m.c & C_I2CEN)) {
             read_faults();
+            m.t0 = now_ns();
             m.s |= S_TA;
             m.rd = (m.c & C_READ) != 0;
             m.left = m.dlen;
@@ -363,6 +393,7 @@ void gb_bsc_out32(uintptr_t addr, uint32_t v)
     case R_DEL:  m.del = v; break;
     case R_CLKT: m.clkt = v & 0xFFFF; break;
     }
+    if (addr - m.base <= R_CLKT) trace("out32 %-4s <- 0x%04X", reg_names[(addr - m.base) / 4], v);
     pthread_cond_broadcast(&m.cv);
     pthread_mutex_unlock(&m.mu);
     if (hold_us) {
@@ -389,6 +420,7 @@ int gb_bsc_irq_wait(int flags, const uint64_t *timeout)
     if (flags & _NTO_INTR_WAIT_FLAGS_UNMASK) m.masked = 0;
     while (m.masked || !irq_line()) pthread_cond_wait(&m.cv, &m.mu);
     m.masked = 1;           /* the kernel masks the interrupt until the thread waits again */
+    trace("interrupt: InterruptWait() returns in the driver's interrupt thread");
     pthread_mutex_unlock(&m.mu);
     return 0;
 }

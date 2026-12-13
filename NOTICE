@@ -14,11 +14,21 @@ tools/fetch-third-party.sh downloads, at build time and from their own sources:
   - sys/rpi_gpio.h from that repository (QNX licence notice, free for
     evaluation and non-commercial use). The GPIO message protocol.
 
+tools/fetch-bsp.sh downloads, for `make bsp`, from QNX's Raspberry Pi 4 board
+support package, github.com/qnx/bsp_raspberrypi-bcm2711-rpi4, commit 0e19394
+(Apache-2.0), and checks each file's SHA-256:
+
+  - the source of its I2C driver, i2c-bcm2711 (src/hardware/i2c/bcm2711), and
+    its register header bcm2711.h. src/bsp/fixes.patch changes two of these
+    files; the patch is a modification of that Apache-2.0 code.
+
 Building also needs QNX SDP 8.0 headers and libraries (QNX Everywhere,
 non-commercial licence), installed by the user.
 
 No code was copied from the following; they were used to check facts only:
 
+  - Broadcom's BCM2711 ARM Peripherals datasheet (published by Raspberry Pi
+    Ltd): the I2C controller's registers and behaviour in src/bsp/bsc.c.
   - Chip datasheets (Microchip, TI, InvenSense, Bosch, TDK, Maxim, Rohm,
     Sensirion, NXP, Hitachi): register maps and behaviour in src/parts/ and
     chips/. The PCA9685 model follows NXP's datasheet, Rev. 4.

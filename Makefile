@@ -4,6 +4,7 @@
 #   make test       build and run the host unit tests (plain gcc, no QNX needed)
 #   make samples    build QNX's official hardware samples, unmodified
 #   make realchips  check the part models against recordings of physical chips
+#   make bsp        build QNX's own Raspberry Pi 4 I2C driver to run on GhostBoard
 #   make clean
 #
 # Before the first QNX build:   source ~/qnx800/qnxsdp-env.sh
@@ -26,7 +27,7 @@ CORE_OBJ  := $(patsubst src/%.c,$(OUT)/obj/%.o,$(CORE_SRC))
 GHOSTD_SRC := $(wildcard src/ghostd/*.c)
 GHOSTD_OBJ := $(patsubst src/%.c,$(OUT)/obj/%.o,$(GHOSTD_SRC)) $(OUT)/obj/web_index.o
 
-.PHONY: all test samples clean check-env fuzz realchips
+.PHONY: all test samples clean check-env fuzz realchips bsp
 all: check-env $(OUT)/ghostd $(OUT)/i2c-ghost $(OUT)/spi-ghost
 
 check-env:
@@ -55,6 +56,31 @@ $(OUT)/i2c-ghost: $(OUT)/obj/i2c-ghost/i2c_ghost.o
 
 $(OUT)/spi-ghost: $(OUT)/obj/spi-ghost/spi_ghost.o
 	$(QCC) -o $@ $^ -lio-spi -lsecpol -lslog2
+
+# QNX's own Raspberry Pi 4 I2C driver, i2c-bcm2711, built from QNX's source
+# (tools/fetch-bsp.sh downloads it and checks every file's SHA-256), unchanged,
+# on GhostBoard's model of the Pi's I2C controller (src/bsp). The -fixed build
+# has src/bsp/fixes.patch applied.
+BSP     := build/bsp
+BSP_SRC := bus_speed.c fini.c info.c init.c lib.c options.c recv.c send.c slave_addr.c version.c wait.c
+
+bsp: check-env $(OUT)/i2c-bcm2711 $(OUT)/i2c-bcm2711-fixed
+
+$(BSP)/i2c/wait.c: tools/fetch-bsp.sh
+	tools/fetch-bsp.sh $(BSP)
+	@touch $@
+
+$(BSP)/fixed/wait.c: $(BSP)/i2c/wait.c src/bsp/fixes.patch
+	rm -rf $(BSP)/fixed && cp -r $(BSP)/i2c $(BSP)/fixed
+	patch -s -d $(BSP)/fixed -p1 < src/bsp/fixes.patch
+
+$(OUT)/i2c-bcm2711: $(BSP)/i2c/wait.c $(OUT)/obj/bsp/bsc.o src/bsp/bsc_shim.h
+	$(QCC) -std=gnu11 -O2 -g -include src/bsp/bsc_shim.h -I$(BSP)/include -o $@ \
+		$(addprefix $(BSP)/i2c/,$(BSP_SRC)) $(OUT)/obj/bsp/bsc.o -li2c-master -lsecpol
+
+$(OUT)/i2c-bcm2711-fixed: $(BSP)/fixed/wait.c $(OUT)/obj/bsp/bsc.o src/bsp/bsc_shim.h
+	$(QCC) -std=gnu11 -O2 -g -include src/bsp/bsc_shim.h -I$(BSP)/include -o $@ \
+		$(addprefix $(BSP)/fixed/,$(BSP_SRC)) $(OUT)/obj/bsp/bsc.o -li2c-master -lsecpol
 
 samples: check-env
 	tools/build-samples.sh $(ARCH)

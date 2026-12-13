@@ -1,0 +1,49 @@
+--- a/proto.h
++++ b/proto.h
+@@ -98,7 +98,7 @@
+ #define CTRREG_READ                     (0x1U)      // bit 1   Read Transfer
+ 
+ #define BCM2711_I2C_STATREG_OFF         (0x04U)
+-#define STATREG_MASK                    (0x000001FFU)
++#define STATREG_MASK                    (0x000003FFU)   // bits 9:0, CLKT included
+ #define STATREG_CLKT                    (0x200U)   // bit 9 Clock Stretch Timeout
+ #define STATREG_ERR                     (0x100U)   // bit 8 ACK Error
+ #define STATREG_RXF                     (0x80U)    // bit 7 FIFO Full
+--- a/wait.c
++++ b/wait.c
+@@ -81,8 +81,13 @@
+ 
+     pthread_mutex_lock_or_abort(dev);
+ 
+-    err = pthread_cond_timedwait(&dev->condvar, &dev->mutex, &abstime);
+-    if (err == EOK) {
++    // The interrupt thread may have finished the transfer before this thread
++    // got here: wait only while it has not, so its signal cannot be missed.
++    err = EOK;
++    while ((dev->txrx != BCM2711_I2C_IDLE) && (err == EOK)) {
++        err = pthread_cond_timedwait(&dev->condvar, &dev->mutex, &abstime);
++    }
++    if (dev->txrx == BCM2711_I2C_IDLE) {
+         ret = dev->txrx_status;
+     }
+     else {
+@@ -136,8 +141,8 @@
+                 disable_interrupt(dev);
+                 bcm2711_i2c_slogf(dev, _SLOG_DEBUG1, "intr (0x%x:%u %u) status: 0x%x ctrl: 0x%x",
+                         dev->slave_addr, dev->tot_len, dev->cur_len, dev->status, in32(dev->regbase + BCM2711_I2C_CTRREG_OFF));
+-                dev->txrx = BCM2711_I2C_IDLE;
+                 pthread_mutex_lock_or_abort(dev);
++                dev->txrx = BCM2711_I2C_IDLE;
+                 dev->txrx_status = I2C_STATUS_NACK;
+                 err = pthread_cond_signal(&dev->condvar);
+                 if (err != EOK) {
+@@ -151,8 +156,8 @@
+                 disable_interrupt(dev);
+                 /* Check if any data left */
+                 read_data(dev);
+-                dev->txrx = BCM2711_I2C_IDLE;
+                 pthread_mutex_lock_or_abort(dev);
++                dev->txrx = BCM2711_I2C_IDLE;
+                 dev->txrx_status = I2C_STATUS_DONE;
+                 err = pthread_cond_signal(&dev->condvar);
+                 if (err != EOK) {

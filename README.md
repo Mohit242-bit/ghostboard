@@ -24,6 +24,15 @@ The code that handles a failing part is the hardest code in a device to test. A 
 | On Linux, without QNX | `make test`: 272 checks of the part models and the fault engine, under AddressSanitizer and UBSan. `make realchips`: the models against recordings of physical chips |
 | On QNX 8.0 in QEMU | the [quick start](#quick-start) below, or the [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) step by step |
 
+## For judges
+
+| Criterion | Where to look |
+|---|---|
+| Technological implementation | [`src/ghostd/gpio.c`](src/ghostd/gpio.c): the `/dev/gpio/msg` resource manager, with pin edges sent as pulses by `MsgDeliverEvent()`. [`src/i2c-ghost`](src/i2c-ghost) and [`src/spi-ghost`](src/spi-ghost): drivers on the DDK I2C and SPI frameworks. [`src/parts`](src/parts): 25 parts modelled register by register, checked against [real chips](#checked-against-real-chips). 31 of 31 QNX samples pass on QNX 8.0 ([every result](#every-result)) |
+| Design | One command for the whole bench ([`tools/ghost`](tools/ghost)), a web bench served from QNX, a phone as the sensors, hardware tests as text files, new I2C chips with no C code, a [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) and [recorded sessions](https://mohit242-bit.github.io/ghostboard/demo/) to try in a browser |
+| Potential impact | [14 defects in QNX's own samples](#what-it-found-in-qnxs-samples), 6 pull requests and 3 issues sent to QNX, 7 of them caught before release. Programs tested on QNX before the board exists, and through the failures a bench never shows |
+| Innovation & AI creativity | A program cannot tell GhostBoard from a Raspberry Pi, because on QNX a driver is a process. Faults on demand: a flipped bit, a loose wire, a stuck sensor, a crashed or hung driver, and `tools/ghost why` names the process a program is waiting on. A coding agent can run the bench through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py) |
+
 ## How it works
 
 GhostBoard is three processes on the Raspberry Pi's device paths, with parts modelled register by register behind them.

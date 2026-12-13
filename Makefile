@@ -3,6 +3,7 @@
 #   make            build the QNX binaries (needs the QNX SDP 8.0 environment)
 #   make test       build and run the host unit tests (plain gcc, no QNX needed)
 #   make samples    build QNX's official hardware samples, unmodified
+#   make realchips  check the part models against recordings of physical chips
 #   make clean
 #
 # Before the first QNX build:   source ~/qnx800/qnxsdp-env.sh
@@ -25,7 +26,7 @@ CORE_OBJ  := $(patsubst src/%.c,$(OUT)/obj/%.o,$(CORE_SRC))
 GHOSTD_SRC := $(wildcard src/ghostd/*.c)
 GHOSTD_OBJ := $(patsubst src/%.c,$(OUT)/obj/%.o,$(GHOSTD_SRC)) $(OUT)/obj/web_index.o
 
-.PHONY: all test samples clean check-env fuzz
+.PHONY: all test samples clean check-env fuzz realchips
 all: check-env $(OUT)/ghostd $(OUT)/i2c-ghost $(OUT)/spi-ghost
 
 check-env:
@@ -67,6 +68,15 @@ test: $(HOSTOUT)/test_parts
 $(HOSTOUT)/test_parts: tests/host/test_parts.c $(CORE_SRC) include/gb.h
 	@mkdir -p $(HOSTOUT)
 	gcc $(HOST_CFLAGS) -o $@ tests/host/test_parts.c $(CORE_SRC) -lm
+
+# The part models against logic-analyzer recordings of physical chips
+# (downloaded on first use, see tests/realchips/run.py).
+realchips: $(HOSTOUT)/replay
+	python3 tests/realchips/run.py $(HOSTOUT)/replay build/realchips.md
+
+$(HOSTOUT)/replay: tests/realchips/replay.c $(CORE_SRC) include/gb.h
+	@mkdir -p $(HOSTOUT)
+	gcc $(HOST_CFLAGS) -o $@ tests/realchips/replay.c $(CORE_SRC) -lm
 
 clean:
 	rm -rf build

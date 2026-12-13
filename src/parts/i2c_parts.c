@@ -17,6 +17,7 @@ typedef struct {
     double  lux;
     int     powered;
     uint8_t mode;       /* last measurement opcode, 0 when none */
+    uint8_t mtreg;      /* measurement time register, 69 after power-up */
 } bh1750_t;
 
 static int bh1750_init(gb_part_t *p)
@@ -24,6 +25,7 @@ static int bh1750_init(gb_part_t *p)
     bh1750_t *s = p->state = calloc(1, sizeof *s);
     if (!s) return -1;
     s->lux = gb_cfg_num(p, "lux", 300.0);
+    s->mtreg = 69;
     return 0;
 }
 
@@ -39,8 +41,11 @@ static int bh1750_write(gb_part_t *p, const uint8_t *d, size_t n)
     case 0x20: case 0x21: case 0x23:                               /* one-time modes */
         s->powered = 1; s->mode = d[0]; break;
     default:
-        if ((d[0] & 0xF8) == 0x40 || (d[0] & 0xE0) == 0x60) break; /* measurement time */
-        return -1;
+        /* Measurement time: 01000_MT[7:5] sets the high bits, 011_MT[4:0] the low bits. */
+        if ((d[0] & 0xF8) == 0x40) s->mtreg = (uint8_t)((s->mtreg & 0x1F) | (d[0] & 0x07) << 5);
+        else if ((d[0] & 0xE0) == 0x60) s->mtreg = (uint8_t)((s->mtreg & 0xE0) | (d[0] & 0x1F));
+        else return -1;
+        break;
     }
     gb_touch(p->board);
     return 0;
@@ -49,11 +54,12 @@ static int bh1750_write(gb_part_t *p, const uint8_t *d, size_t n)
 static int bh1750_read(gb_part_t *p, uint8_t *d, size_t n)
 {
     bh1750_t *s = p->state;
-    /* Count = lux * 1.2 in the 1 lx modes, twice that in H-resolution mode 2,
-     * a quarter in the 4 lx low-resolution mode. */
+    /* Count = lux * 1.2 in the 1 lx modes at the default measurement time (69),
+     * proportional to the measurement time register, twice that in H-resolution
+     * mode 2, in steps of four in the 4 lx low-resolution mode. */
     double counts = 0;
     if (s->powered && s->mode) {
-        counts = s->lux * 1.2;
+        counts = s->lux * 1.2 * s->mtreg / 69.0;
         if ((s->mode & 0x0F) == 0x01) counts *= 2.0;
         if ((s->mode & 0x0F) == 0x03) counts = floor(counts / 4.0) * 4.0;
     }

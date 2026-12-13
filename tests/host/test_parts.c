@@ -218,6 +218,22 @@ static void test_bh1750(void)
     CHECK((rx[0] << 8 | rx[1]) == 2400);
     op = 0x99;
     CHECK(gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0) == -1);   /* not an opcode */
+    /* Measurement time 254 (0x47 then 0x7E): sensitivity times 254/69,
+     * 0.11 lx per count in H-resolution mode 2 (datasheet page 11). */
+    op = 0x47;
+    CHECK(gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0) == 0);
+    op = 0x7E;
+    CHECK(gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0) == 0);
+    op = 0x21;
+    gb_app_i2c(b, 1, 0x23, &op, 1, rx, 2);
+    CHECK((rx[0] << 8 | rx[1]) == 8835);            /* 1000 * 1.2 * 2 * 254 / 69 */
+    op = 0x40;                                      /* measurement time 31, the minimum */
+    gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0);
+    op = 0x7F;
+    gb_app_i2c(b, 1, 0x23, &op, 1, NULL, 0);
+    op = 0x20;
+    gb_app_i2c(b, 1, 0x23, &op, 1, rx, 2);
+    CHECK((rx[0] << 8 | rx[1]) == 539);             /* 1000 * 1.2 * 31 / 69 */
     gb_board_free(b);
 }
 

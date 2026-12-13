@@ -2,15 +2,15 @@
 
 Virtual Raspberry Pi hardware for QNX 8.0. QNX's own hardware samples run unmodified in QEMU, with no board and no parts, and you can break the parts on purpose.
 
-[![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml) [![QNX SDP 8.0](https://img.shields.io/badge/QNX-SDP%208.0-1C1917)](#qnx-parts-used) [![target: QEMU x86_64](https://img.shields.io/badge/target-QEMU%20x86__64-3178C6)](#quick-start) [![also builds for aarch64le](https://img.shields.io/badge/also%20builds-aarch64le-3178C6)](#quick-start) [![QNX Global Hackathon 2026: Low-level Software](https://img.shields.io/badge/QNX%20Global%20Hackathon%202026-Low--level%20Software-8B5CF6)](https://devpost.com/software/ghostboard-t1cngj) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](LICENSE)
+[![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml) [![QNX SDP 8.0](https://img.shields.io/badge/QNX-SDP%208.0-1C1917)](#qnx-parts-used) [![target: QEMU x86_64](https://img.shields.io/badge/target-QEMU%20x86__64-3178C6)](#quick-start) [![also builds for aarch64le](https://img.shields.io/badge/also%20builds-aarch64le-3178C6)](#quick-start) [![real-chip recordings: 7 of 7 match](https://img.shields.io/badge/real--chip%20recordings-7%20of%207%20match-2ea44f)](#checked-against-real-chips) [![QNX Global Hackathon 2026: Low-level Software](https://img.shields.io/badge/QNX%20Global%20Hackathon%202026-Low--level%20Software-8B5CF6)](https://devpost.com/software/ghostboard-t1cngj) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](LICENSE)
 
 [![Demo video (2:49)](docs/media/video.jpg)](https://youtu.be/OPfp5BLXDxw)
 
 [Demo video](https://youtu.be/OPfp5BLXDxw) · [Recorded QNX sessions in your browser](https://mohit242-bit.github.io/ghostboard/demo/) · [Codelab](https://mohit242-bit.github.io/ghostboard/codelab/) ([sent to QNX](https://github.com/qnx/codelabs/pull/121))
 
-| 31 / 31 | 25 | 14 | 6 |
-|:-:|:-:|:-:|:-:|
-| QNX hardware samples run unmodified | part types modelled register by register | defects found in QNX's sample code | pull requests sent to QNX |
+| 31 / 31 | 25 | 7 / 7 | 14 | 6 |
+|:-:|:-:|:-:|:-:|:-:|
+| QNX hardware samples run unmodified | part types modelled register by register | recordings of physical chips reproduced | defects found in QNX's sample code | pull requests sent to QNX |
 
 ## Why
 
@@ -21,7 +21,7 @@ The code that handles a failing part is the hardest code in a device to test. A 
 | | |
 |---|---|
 | In your browser, nothing to install | [Recorded QNX sessions](https://mohit242-bit.github.io/ghostboard/demo/): real runs on QNX 8.0, replayed with the bench |
-| On Linux, without QNX | `make test`: 268 checks of the part models and the fault engine, under AddressSanitizer and UBSan |
+| On Linux, without QNX | `make test`: 272 checks of the part models and the fault engine, under AddressSanitizer and UBSan. `make realchips`: the models against recordings of physical chips |
 | On QNX 8.0 in QEMU | the [quick start](#quick-start) below, or the [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) step by step |
 
 ## How it works
@@ -47,7 +47,7 @@ tools/ghost start lcd-1602      # any board in boards/
 tools/ghost tty /data/ghostboard/samples/lcd-1602
 ```
 
-Open `http://127.0.0.1:8080/`. The toolchain is `qcc -Vgcc_ntox86_64`. `make ARCH=aarch64le` builds the same drivers for 64-bit Arm, the Raspberry Pi's architecture, also with no warnings under `-Wall -Wextra -Werror`; the tests run on x86_64 in QEMU.
+Open `http://127.0.0.1:8080/`. The toolchain is `qcc -Vgcc_ntox86_64`. `make ARCH=aarch64le` builds the same drivers for 64-bit Arm, the Raspberry Pi's architecture, also with no warnings under `-Wall -Wextra -Werror`; the tests run on x86_64 in QEMU. This page gives no timing figures: QEMU is not real hardware, and QNX's licence restricts publishing performance figures.
 
 ## What you can do with it
 
@@ -61,6 +61,18 @@ Open `http://127.0.0.1:8080/`. The toolchain is `qcc -Vgcc_ntox86_64`. `make ARC
   ![Tilting a phone moves QNX's IMU sample; covering its camera drops the light sensor to 0 lx](docs/media/phone.gif)
 
 - Let a coding agent drive the board through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py)
+
+## Checked against real chips
+
+The part models follow the datasheets. To check them against silicon, `make realchips` replays logic-analyzer recordings of physical chips from the [sigrok project's public collection](https://github.com/sigrokproject/sigrok-dumps) (public domain, downloaded at a pinned commit and checked by SHA-256). No QNX is needed.
+
+| Recording | What is compared | Result |
+|---|---|---|
+| BH1750 light sensor, at measurement time 69 and at 254 | every command is acknowledged as the chip acknowledged it; every reading is the same bytes; the resolution is 0.83 and 0.11 lx per count, as the recordings' notes say | 15 of 15 transfers |
+| SHT31 temperature and humidity sensor, 12 single-shot measurements | every reading is the same 6 bytes, including the 24 CRC bytes the chip computed; 25.8 to 26.2 °C and 27.6 to 28.3 %RH, where the notes say about 25 °C and 28 %RH | 24 of 24 transfers |
+| HD44780 character display, four recordings of an Arduino driving it | the same nibbles, sent to the `lcd1602` model through its PCF8574, leave on the screen the text the notes say was shown | 4 of 4 |
+
+The first run found a bug in GhostBoard's own model: the BH1750 ignored its measurement-time register, so for the recording made at 254 the chip answered `00 E2` and the model `00 3D`. The model now follows the datasheet there, and a host test checks it. The CRC bytes are the ones defect C below is about: GhostBoard computes them as the real SHT31 does.
 
 ## What it found in QNX's samples
 
@@ -185,7 +197,7 @@ Outcomes: *tolerated* (only correct values), *detected* (reported the failure, p
 
 Run on 2026-12-12 from a fresh clone of this repository. Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, built unmodified.
 
-**31 of 31 official sample programs pass** (25 of 25 sample projects).
+**31 of 31 official sample programs pass** (25 of 25 sample projects). These are the C programs; the repository's Python samples are not run, and Trilobot, which maps GPIO registers directly, is not among them.
 
 | Program | QNX sample project | Result | What was checked |
 |---|---|---|---|
@@ -252,7 +264,8 @@ Generated by `tests/conformance/run.py`.
 | Claim | Command | You should see |
 |---|---|---|
 | It builds clean for both architectures | `make && make ARCH=aarch64le` | no warnings; the build uses `-Wall -Wextra -Werror` |
-| The part models and fault engine are tested | `make test` (no QNX needed) | `268 checks, 0 failed` |
+| The part models and fault engine are tested | `make test` (no QNX needed) | `272 checks, 0 failed` |
+| The models answer like real chips | `make realchips` (no QNX needed) | `7 of 7 recordings of physical chips match GhostBoard` |
 | They survive random input | `make fuzz` (clang) | 60 s of libFuzzer with no crash |
 | QNX's samples run unmodified | `tests/conformance/run.py` | `31 of 31 official sample programs pass` |
 | Defect C is real, and the fix works | `tests/chaos/campaign.py sht3x` | `silent corruption` under `bitflip` for QNX's sample; `detected` with the fix |
@@ -260,12 +273,6 @@ Generated by `tests/conformance/run.py`.
 | The QNX calls are where this page says | `grep -n -e resmgr_attach -e MsgDeliverEvent -e "MsgSend(" -e procmgr_ability src/*/*.c` | the files in [QNX parts used](#qnx-parts-used) |
 
 The conformance, campaign and scenario commands need QNX running: `tools/ghost up && tools/ghost deploy` first.
-
-## Limits
-
-- Not yet compared with a physical Raspberry Pi. The models follow datasheets.
-- No timing claims: QEMU is not real hardware, and QNX's licence restricts publishing performance figures.
-- The Python samples are not covered. Trilobot maps GPIO registers directly, so it does not run.
 
 ## Licence
 

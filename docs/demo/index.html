@@ -73,15 +73,25 @@ body.replay #replay{display:block;padding:0 16px;max-width:1200px;margin:0 auto}
 #replay progress{flex:1;min-width:120px;height:8px;accent-color:var(--accent)}
 #term{background:#0d1117;color:#d1d9e0;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;border-radius:8px;padding:8px 10px;margin:0}
 #term .cmd{color:#7ee787}
-#term .bad{color:#ff7b72;font-weight:700}
-#term .note{color:#ffa657;font-weight:600}
+#term .bad{color:#ffa198}
+/* A fault GhostBoard injects on purpose, and the moment it is cleared. */
+#term .inj,#term .clr{display:block;margin:5px 0;padding:3px 8px;border-radius:4px;font-weight:600}
+#term .inj{background:rgba(210,153,34,.14);box-shadow:inset 3px 0 #d29922;color:#e3b341}
+#term .clr{background:rgba(63,185,80,.10);box-shadow:inset 3px 0 #3fb950;color:#56d364}
+#term .inj small,#term .clr small{font-weight:400;color:#8b949e;margin-left:10px;font-size:.85em}
+/* A line where the program's output disagrees with the virtual hardware. */
+#term .flag{display:block;background:rgba(248,81,73,.08);box-shadow:inset 3px 0 #f85149;padding-left:8px}
+#term .tag{display:inline-block;margin-left:12px;padding:0 6px;border-radius:3px;border:1px solid #f85149;color:#ff7b72;font-size:.78em;font-weight:700;letter-spacing:.05em;line-height:1.5;vertical-align:1px}
+#term .why2{color:#c9d1d9;margin-left:8px;font-size:.9em}
+#replay .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin:0 0 8px}
+#replay .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 body.replay .plug{pointer-events:none;opacity:.7}
 body.replay input[type=range],body.replay button.key{pointer-events:none}
 /* Render mode (?replay=<scene>&render): frames for the demo video, stepped by tools/video. */
 body.render{font-family:"Noto Sans",system-ui,sans-serif}
 body.render *{transition:none!important;animation:none!important}
 body.render #replay{max-width:none;padding:16px 28px 0}
-body.render #replay .bar,body.render #replay .banner,body.render #status,body.render .plug{display:none}
+body.render #replay .bar,body.render #replay .banner,body.render #replay .legend,body.render #status,body.render .plug{display:none}
 body.render #replay .cap{font-size:23px;line-height:1.3;min-height:0;padding:12px 18px;border-left-width:6px}
 body.render header{padding:12px 28px 2px}
 body.render h1{font-size:17px;color:var(--mute);font-weight:600}
@@ -104,6 +114,7 @@ body.render.nolog main>.side:last-child{display:none}
   <div class="bar"><select id="rscene" aria-label="Scene"></select><button id="rplay">Pause</button><button id="rrestart">Restart</button><progress id="rprog" max="1" value="0"></progress></div>
   <div class="cap" id="rcap" aria-live="polite"></div>
   <p class="banner" id="rbanner"></p>
+  <p class="legend"><span><i style="background:#d29922"></i>a fault GhostBoard injects on purpose</span><span><i style="background:#f85149"></i>output that disagrees with the virtual hardware: what the run catches</span><span><i style="background:#3fb950"></i>fault cleared</span></p>
 </div>
 <header><h1>GhostBoard <span id="title"></span></h1><span id="status" class="off">connecting…</span></header>
 <main>
@@ -417,6 +428,24 @@ function replayMode(first) {
   let rec = null, t0 = 0, paused = false, pausedAt = 0, fi = 0, li = 0, oi = 0, ci = 0, timer = 0;
   const term = $("#term"), log = $("#log");
   const bad = /fail|error|mismatch|discarded|Bad file|Killed/i;
+  // Faults are injected with tools/ghost; say what each one does.
+  function fault(cmd) {
+    let m;
+    if ((m = cmd.match(/ghost bsc (\w+)(?: (\d+))?/))) {
+      if (m[1] === "none") return ["clr", "Fault cleared: the I2C controller is healthy again"];
+      if (m[1] === "clkt") return ["inj", "Fault injected: the sensor holds the I2C clock past the controller's timeout"];
+      if (m[1] === "preempt") return ["inj", `Fault injected: the driver's thread is held for ${+m[2] / 1000} ms just after it starts a transfer`];
+      return ["inj", "Fault injected in the I2C controller: " + m[1]];
+    }
+    if ((m = cmd.match(/ghost fault (\S+) (\w+)(?: ([\d.]+))?/))) {
+      if (m[2] === "none") return ["clr", `Fault cleared: ${m[1]} is healthy again`];
+      if (m[2] === "bitflip") return ["inj", `Fault injected: electrical noise flips one bit in ${Math.round(+m[3] * 100)} % of ${m[1]}'s readings`];
+      return ["inj", `Fault injected: ${m[1]} ${m[2]}`];
+    }
+    if ((m = cmd.match(/ghost crash (\S+)/))) return ["inj", `Fault injected: the ${m[1]} driver process is killed`];
+    return null;
+  }
+  let lastNote = "";
   function reset() {
     fi = li = oi = ci = 0; term.textContent = ""; log.textContent = ""; $("#rcap").textContent = "";
     for (const k in PCA_AI) delete PCA_AI[k];
@@ -441,9 +470,17 @@ function replayMode(first) {
     }
     while (oi < rec.out.length && rec.out[oi].t <= t) {
       const o = rec.out[oi++];
-      if (o.cmd) { term.append(el("span", "cmd", "")); term.lastChild.textContent = o.text; }
-      else if (o.note) { const sp = el("span", "bad"); sp.textContent = o.text.replace(/\n$/, ""); term.append(sp, el("span", "note", ""), "\n"); term.lastChild.previousSibling.textContent = "  ← " + o.note; }
-      else for (const line of o.text.split(/(?<=\n)/)) { const sp = el("span", bad.test(line) ? "bad" : ""); sp.textContent = line; term.append(sp); }
+      const f = o.cmd && fault(o.text);
+      if (f) { const d = el("span", f[0]); d.textContent = (f[0] === "inj" ? "⚡ " : "✓ ") + f[1]; const c = el("small"); c.textContent = o.text.trim(); d.append(c); term.append(d); lastNote = ""; }
+      else if (o.cmd) { term.append(el("span", "cmd", "")); term.lastChild.textContent = o.text; lastNote = ""; }
+      else if (o.note) {
+        // "stale: the sensor reads 1234 lux": a short tag, then why. Said once per run of lines.
+        const i = o.note.indexOf(": "), tag = i > 0 && i <= 14 ? o.note.slice(0, i) : "caught", why = i > 0 && i <= 14 ? o.note.slice(i + 2) : o.note;
+        const d = el("span", "flag"), t = el("span", "tag"); d.textContent = o.text.replace(/\n$/, ""); t.textContent = tag.toUpperCase(); d.append(t);
+        if (o.note !== lastNote) { const w = el("span", "why2"); w.textContent = why; d.append(w); }
+        lastNote = o.note; term.append(d);
+      }
+      else for (const line of o.text.split(/(?<=\n)/)) { const sp = el("span", bad.test(line) ? "bad" : ""); sp.textContent = line; term.append(sp); if (line.trim()) lastNote = ""; }
       term.scrollTop = term.scrollHeight;
     }
     while (ci < rec.captions.length && rec.captions[ci].t <= t) $("#rcap").textContent = rec.captions[ci++].text;
@@ -485,7 +522,7 @@ function replayMode(first) {
 const Q = new URLSearchParams(location.search);
 if (Q.has("phone")) phoneMode();
 else if (Q.get("replay")) replayMode(/\.json$/.test(Q.get("replay")) ? Q.get("replay") : `recordings/${Q.get("replay").replace(/[^\w-]/g, "")}.json`);
-else if (window.GB_STATIC) replayMode("recordings/sht3x-noise.json");
+else if (window.GB_STATIC) replayMode("recordings/qnx-proof.json");
 else connect();
 </script>
 </body>

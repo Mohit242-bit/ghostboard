@@ -451,7 +451,7 @@ def scene_pi4():
             if t >= moved[0] + 0.4 and line.strip() == "lux: 300":
                 return "stale: the sensor reads 1234 lux"
             if t >= failed[0] and "Input/output error" in line:
-                return "the sensor did answer: read [05 C9], 1234 lux"
+                return "false error: the sensor answered, read [05 C9] = 1234 lux"
             return None
         r.check = wrong
         r.caption("Fault 1: the sensor holds the clock past the controller's timeout. Then the light goes up to 1234 lux.")

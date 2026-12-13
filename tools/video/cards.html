@@ -34,6 +34,7 @@ code,.mono{font-family:"Noto Sans Mono",monospace}
 .ghost .h{fill:none;stroke:var(--accent);stroke-width:2;opacity:.6}
 @keyframes march{to{stroke-dashoffset:-42}}
 section[data-card="title"] .lead{max-width:760px}
+section[data-card="pi4"].on{justify-content:flex-start;padding-top:40px}
 /* before / after */
 .vs{display:grid;grid-template-columns:1fr 70px 1fr;align-items:stretch}
 .vs .box{padding:26px 30px}
@@ -100,6 +101,52 @@ section[data-card="title"] .lead{max-width:760px}
 .hole{position:absolute;left:109.5px;top:109.5px;width:1218px;height:690px;border-radius:4px;background:#000}
 .links div{font-size:30px;margin-top:16px}
 .links .mono{color:var(--accent)}
+/* real chips */
+.rc{display:grid;grid-template-columns:330px 1fr 1fr 60px;gap:14px 26px;align-items:center}
+.rc .hd{font-size:19px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.rc .what{font-size:24px;font-weight:600;line-height:1.2}
+.rc .what small{display:block;font-size:18px;color:var(--mute);font-weight:500;margin-top:3px}
+.rc .bytes{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 18px;font:600 27px "Noto Sans Mono",monospace;white-space:nowrap;min-height:60px}
+.rc .bytes.ours{border-color:var(--accent)}
+.rc .bytes span{display:inline-block;margin-right:.45em}
+.rc .bytes .crc{color:var(--warn)}
+.rc .ok{font:700 40px "Noto Sans",sans-serif;color:var(--accent);text-align:center}
+.rcbig{font:700 34px/1.3 "Noto Sans Display",sans-serif;margin-top:34px}
+/* QNX's Pi 4 driver, register by register */
+.p4{display:grid;grid-template-columns:528px 64px 1fr;grid-template-rows:auto auto;gap:14px 0}
+.p4 .box{padding:14px 18px}
+.p4t{font:700 21px "Noto Sans",sans-serif;margin-bottom:8px;white-space:nowrap}
+.p4t small{font-weight:500;color:var(--mute);font-size:17px;margin-left:8px}
+.p4log{height:262px;overflow:hidden;position:relative}
+.p4log .ln{font:17px/26px "Noto Sans Mono",monospace;white-space:nowrap;height:26px;opacity:0}
+.p4log .ln i{font-style:normal;color:var(--mute);font-family:"Noto Sans",sans-serif;font-size:16px;margin-left:10px}
+.p4log .ln.wr b{color:var(--accent);font-weight:600}
+.p4log .ln.rd b{color:#79c0ff;font-weight:600}
+.p4log .ln.irq{color:var(--warn);font-weight:700}
+.p4irq{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--mute);font-size:15px}
+.p4irq .lamp{width:30px;height:30px;border-radius:50%;background:var(--line);position:relative}
+.p4irq .lamp .on{position:absolute;inset:0;border-radius:50%;background:var(--warn);box-shadow:0 0 22px 6px rgba(255,166,87,.7);opacity:0}
+.p4irq .arr{font:600 30px "Noto Sans",sans-serif;color:var(--line)}
+.p4ctl{grid-column:3}
+.p4reg{display:grid;grid-template-columns:76px 112px 1fr;align-items:center;height:49px;border-top:1px solid var(--line);position:relative;padding:0 8px}
+.p4reg .hl{position:absolute;inset:0;opacity:0;border-radius:6px}
+.p4reg .hl.wr{background:rgba(56,199,155,.28)}
+.p4reg .hl.rd{background:rgba(121,192,255,.22)}
+.p4reg .nm{font:700 21px "Noto Sans Mono",monospace;position:relative}
+.p4reg .vv,.p4reg .ff{position:relative;height:30px}
+.p4reg .vv span,.p4reg .ff span{position:absolute;left:0;top:0;white-space:nowrap;opacity:0}
+.p4reg .vv span{font:600 21px/30px "Noto Sans Mono",monospace}
+.p4reg .ff span{font:600 15px/30px "Noto Sans Mono",monospace;color:var(--mute)}
+.p4reg .ff em{font-style:normal;background:#222731;border:1px solid var(--line);border-radius:5px;padding:2px 7px;margin-right:6px}
+.p4reg .ff em.f{color:var(--accent);border-color:var(--accent)}
+.p4bot{grid-column:1 / span 3;display:grid;grid-template-columns:1fr 200px;gap:14px}
+.p4rev{overflow:hidden;width:0;height:142px}
+.p4rev svg{display:block}
+.p4dev{display:flex;flex-direction:column;justify-content:center}
+.p4dev b{font:700 34px "Noto Sans Display",sans-serif;color:var(--accent)}
+.p4dev small{color:var(--mute);font-size:16px;line-height:1.3}
+.p4res{position:absolute;left:88px;right:88px;bottom:30px;font-size:24px;opacity:0}
+.p4res b{font-family:"Noto Sans Mono",monospace;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -107,7 +154,7 @@ section[data-card="title"] .lead{max-width:760px}
 <section data-card="title">
   <h1 class="r" style="animation-delay:.1s">GhostBoard</h1>
   <p class="sub r" style="animation-delay:.45s">Virtual Raspberry Pi hardware for QNX 8.0</p>
-  <p class="lead r" style="animation-delay:.9s">Real enough to find real bugs: <span class="acc">14 defects in QNX's own sample code</span>, found with no hardware at all.</p>
+  <p class="lead r" style="animation-delay:.9s">Real enough to find real bugs: <span class="acc">14 defects in QNX's sample code, and 2 in its Raspberry Pi 4 I2C driver</span>, found with no hardware at all.</p>
   <p class="foot r" style="animation-delay:1.4s">QNX Global Hackathon 2026 · Low-level Software</p>
   <svg class="ghost r" id="ghostsvg" style="animation-delay:.6s" viewBox="0 0 340 222" aria-hidden="true"><g>
     <rect class="o" x="3" y="3" width="334" height="216" rx="16"/>
@@ -222,10 +269,10 @@ section[data-card="title"] .lead{max-width:760px}
   <h2 class="r" style="animation-delay:.05s;margin-bottom:12px">Why it matters</h2>
   <p class="lead r" style="animation-delay:.3s;margin:0 0 34px;max-width:none;color:var(--mute)">The hardware is the slowest, costliest and riskiest part of testing embedded code. <span class="acc">GhostBoard takes it off the desk.</span></p>
   <div class="four">
-    <div class="box r" style="animation-delay:2.8s"><div class="ic">01</div><h3>Test before the hardware exists</h3><p>Car and robot software is written before the boards are ready. Start on the real QNX 8.0 today.</p></div>
-    <div class="box r" style="animation-delay:11.8s"><div class="ic">02</div><h3>Rehearse the failures</h3><p>Unplugged parts, noise, crashed drivers: the faults ISO 26262 asks teams to test. Seeded, repeatable, and no motor burns out.</p></div>
-    <div class="box r" style="animation-delay:19s"><div class="ic">03</div><h3>Better samples for QNX</h3><p>Every sample can be checked on every change, and new ones before they ship, as the motor samples were.</p></div>
-    <div class="box r" style="animation-delay:22.6s"><div class="ic">04</div><h3>Learn with no board</h3><p>QNX's hardware tutorials and our codelab, on any laptop. No Raspberry Pi to buy.</p></div>
+    <div class="box r" style="animation-delay:.9s"><div class="ic">01</div><h3>Test before the hardware exists</h3><p>Car and robot software is written before the boards are ready. Start on the real QNX 8.0 today.</p></div>
+    <div class="box r" style="animation-delay:4.85s"><div class="ic">02</div><h3>Rehearse the failures</h3><p>Unplugged parts, noise, crashed drivers: the faults ISO 26262 asks teams to test. Seeded, repeatable, and no motor burns out.</p></div>
+    <div class="box r" style="animation-delay:12.25s"><div class="ic">03</div><h3>Better samples for QNX</h3><p>Every sample can be checked on every change, and new ones before they ship, as the motor samples were.</p></div>
+    <div class="box r" style="animation-delay:15.7s"><div class="ic">04</div><h3>Learn with no board</h3><p>QNX's hardware tutorials and our codelab, on any laptop. No Raspberry Pi to buy.</p></div>
   </div>
 </section>
 
@@ -244,6 +291,32 @@ section[data-card="title"] .lead{max-width:760px}
     <div class="r" style="animation-delay:1.4s">Codelab <span class="mono">github.com/qnx/codelabs/pull/121</span></div>
   </div>
   <p class="foot r" style="animation-delay:1.9s">Apache-2.0 · QNX SDP 8.0 · QEMU x86_64</p>
+</section>
+
+<section data-card="realchips">
+  <h2 class="r" style="animation-delay:.05s;margin-bottom:10px">Checked against <span class="acc">real chips</span>, byte for byte</h2>
+  <p class="r" style="animation-delay:.35s;font-size:24px;color:var(--mute);margin-bottom:34px">Logic-analyzer recordings of physical chips, from the sigrok project's public collection, replayed into GhostBoard's models.</p>
+  <div class="rc" id="rc">
+    <span></span><span class="hd r" style="animation-delay:.6s">The real chip answered</span><span class="hd r" style="animation-delay:.6s">GhostBoard answered</span><span></span>
+  </div>
+  <p class="rcbig r" style="animation-delay:4.5s"><span class="acc">7 of 7</span> recordings match: 39 of 39 sensor transfers, 4 of 4 screens.</p>
+  <p class="foot r" style="animation-delay:4.0s"><span class="warn">Orange</span>: checksum bytes, computed by the real chip's own silicon. The first run caught a bug in our BH1750 model; it now follows the datasheet.</p>
+</section>
+
+<section data-card="pi4">
+  <h2 class="r" style="animation-delay:.05s;margin-bottom:6px">One level lower: <span class="acc">QNX's own Raspberry Pi 4 I2C driver</span></h2>
+  <p class="r" style="animation-delay:.35s;color:var(--mute);font-size:23px;margin-bottom:20px">i2c-bcm2711, from QNX's Raspberry Pi 4 BSP, built unchanged, reading QNX's light sensor sample through GhostBoard's model of the Pi's I2C controller.</p>
+  <div class="p4">
+    <div class="box r" style="animation-delay:.6s"><div class="p4t">i2c-bcm2711<small>QNX's driver, unchanged</small></div><div class="p4log"><div id="p4log"></div></div></div>
+    <div class="p4irq r" style="animation-delay:.9s"><span class="arr">⇄</span><div class="lamp"><div class="on" id="p4lamp"></div></div><span>IRQ</span></div>
+    <div class="box p4ctl r" style="animation-delay:.75s"><div class="p4t">BCM2711 I2C controller<small>BSC1 at 0xFE804000, GhostBoard's model</small></div><div id="p4regs"></div></div>
+    <div class="p4bot">
+      <div class="box r" style="animation-delay:1.0s"><div class="p4t">On the wire<small>SCL and SDA, decoded</small></div><div class="p4rev" id="p4rev"></div></div>
+      <div class="box p4dev r" style="animation-delay:1.1s"><div class="p4t" style="margin:0">BH1750</div><b>300 lx</b><small>virtual light sensor<br>at address 0x23</small></div>
+    </div>
+  </div>
+  <p class="p4res" id="p4res">Bytes <b>01 68</b> = 360 counts = <b>300 lx</b>, as the sample prints. <span class="acc">12 of 12</span> QNX I2C samples pass through this driver.</p>
+  <p class="foot r" id="p4foot" style="animation-delay:.2s;bottom:30px">Every access shown was made by QNX's driver on QNX 8.0, and logged by our controller model, written from Broadcom's datasheet.</p>
 </section>
 
 <script>
@@ -281,6 +354,149 @@ add("find", FINDINGS, 0.4, 0.16, ([k, t, isNew]) => {
 const hdr = document.querySelector(".hdr");
 for (let i = 0; i < 20; i++) for (const y of [22, 35]) hdr.insertAdjacentHTML("beforeend", `<circle cx="${44 + i * 12.6}" cy="${y}" r="3.6"/>`);
 const card = new URLSearchParams(location.search).get("card") || "title";
+
+// Real chips: three of the recordings, as the chip and as GhostBoard answered (build/realchips.md).
+const RC = [
+  ["SHT31 sensor", "6 bytes: 25.84 °C, 28.32 %RH", "67 A2 *E4 48 7F *E9"],
+  ["BH1750 light sensor", "2 bytes at measurement time 254", "00 E2"],
+  ["HD44780 display", "after 63 nibbles from an Arduino", "\"hello, world!\""],
+];
+RC.forEach(([what, sub, bytes], i) => {
+  const t = 0.9 + i * 1.25, rc = document.getElementById("rc");
+  const w = document.createElement("span"); w.className = "what r"; w.style.animationDelay = t + "s";
+  w.textContent = what; const sm = document.createElement("small"); sm.textContent = sub; w.append(sm); rc.append(w);
+  for (const [k, cls] of [[0, "real"], [1, "ours"]]) {
+    const b = document.createElement("span"); b.className = "bytes r " + cls; rc.append(b);
+    b.style.animationDelay = (t + k * 0.12).toFixed(2) + "s";
+    const toks = bytes.startsWith('"') ? [bytes] : bytes.split(" ");
+    toks.forEach((tok, j) => {
+      const e = document.createElement("span"); e.className = "r" + (tok.startsWith("*") ? " crc" : "");
+      e.textContent = tok.replace("*", ""); e.style.animationDelay = (t + 0.15 + k * 0.45 + j * 0.05).toFixed(2) + "s"; b.append(e);
+    });
+  }
+  const ok = document.createElement("span"); ok.className = "ok r"; ok.textContent = "✓"; ok.style.animationDelay = (t + 0.9) + "s"; rc.append(ok);
+});
+
+// QNX's Pi 4 driver reading the light sensor: the register accesses of one
+// 2-byte read, in the order the controller model logged them on QNX 8.0
+// (GB_BSC trace: the word "trace" in /data/ghostboard/bsc.fault).
+function pi4() {
+  const T0 = 1.8, STEP = 0.36;
+  const EV = [
+    ["w", "C", 0x8030, "clear the FIFO"], ["w", "S", 0x0302, "clear the status"], ["w", "A", 0x23, "the sensor's address"],
+    ["w", "DLEN", 2, "2 bytes"], ["w", "C", 0x80B1, "start: a read"], ["wire", 8, "START, address 0x23, read"],
+    ["r", "C", 0x8001], ["w", "C", 0x8501, "interrupts on"], ["wire", 9, "ACK"], ["wire", 18, "01"], ["wire", 27, "68"],
+    ["wire", 29, "STOP"], ["irq"], ["r", "S", 0x0032, "done, data waiting"], ["r", "C", 0x8501], ["w", "C", 0x8001, "interrupts off"],
+    ["r", "FIFO", 0x01], ["r", "S", 0x0032], ["r", "FIFO", 0x68], ["r", "S", 0x0052, "FIFO empty"],
+  ];
+  const BITS = {C: [["I2CEN", 0x8000], ["INTR", 0x400], ["INTT", 0x200], ["INTD", 0x100], ["ST", 0x80], ["CLEAR", 0x30], ["READ", 1]],
+    S: [["CLKT", 0x200], ["ERR", 0x100], ["RXF", 0x80], ["TXE", 0x40], ["RXD", 0x20], ["TXD", 0x10], ["RXR", 8], ["TXW", 4], ["DONE", 2], ["TA", 1]]};
+  const hex = (v, n) => "0x" + v.toString(16).toUpperCase().padStart(n, "0");
+  const A = (el, frames, t, d, fill = "forwards") => el.animate(frames, {delay: t * 1000, duration: d * 1000, fill, easing: "ease-out"});
+  const show = (el, t) => A(el, [{opacity: 0}, {opacity: 1}], t, 0.12, "both");
+  const hide = (el, t) => A(el, [{opacity: 1}, {opacity: 0}], t, 0.06);
+  const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+
+  // The registers, each a stack of values shown one after another.
+  const regs = {}, state = {C: 0x8000, S: 0x0052, DLEN: 1, A: 0x23, FIFO: []};
+  for (const nm of ["C", "S", "DLEN", "A", "FIFO"]) {
+    const row = mk("div", "p4reg"); const hw = mk("div", "hl wr"), hr = mk("div", "hl rd");
+    const vv = mk("div", "vv"), ff = mk("div", "ff");
+    row.append(hw, hr, mk("div", "nm", nm), vv, ff); document.getElementById("p4regs").append(row);
+    regs[nm] = {hw, hr, vv, ff, cur: null};
+  }
+  const setReg = (nm, t) => {
+    const r = regs[nm], v = state[nm];
+    let val, fl = "";
+    if (nm === "FIFO") { val = v.length ? v.map(b => hex(b, 2).slice(2)).join(" ") : "empty"; }
+    else {
+      val = hex(v, 4);
+      if (BITS[nm]) fl = BITS[nm].filter(([, m]) => (v & m) === m).map(([n]) => `<em class="${nm === "S" && (n === "DONE" || n === "RXD") ? "f" : ""}">${n}</em>`).join("");
+      if (nm === "A") fl = "<em>BH1750</em>";
+      if (nm === "DLEN") fl = `<em>${v} byte${v === 1 ? "" : "s"}</em>`;
+    }
+    const sv = mk("span", "", val), sf = mk("span"); sf.innerHTML = fl;
+    r.vv.append(sv); r.ff.append(sf); show(sv, t); show(sf, t);
+    if (r.cur) { hide(r.cur[0], t); hide(r.cur[1], t); }
+    r.cur = [sv, sf];
+  };
+  for (const nm of Object.keys(regs)) setReg(nm, 0);
+
+  // The waveform: START, 0x23 + read, ACK, 01, ACK, 68, NACK, STOP.
+  const U = 28, X0 = 44, bits = [];
+  for (const [byte, ack] of [[0x47, 0], [0x01, 0], [0x68, 1]]) { for (let i = 7; i >= 0; i--) bits.push((byte >> i) & 1); bits.push(ack); }
+  const cell = i => X0 + 2 * U + i * U, W = cell(29) + 12;
+  const yc = [24, 50], yd = [70, 96];          // high, low
+  let scl = `M0 ${yc[0]} H${X0 + 1.5 * U} V${yc[1]}`, sda = `M0 ${yd[0]} H${X0 + U} V${yd[1]}`;
+  bits.forEach((b, i) => {
+    const c = cell(i);
+    scl += ` H${c + U / 2} V${yc[0]} H${c + U} V${yc[1]}`;
+    sda += ` H${c + 0.1 * U} V${b ? yd[0] : yd[1]}`;
+  });
+  const c27 = cell(27);
+  scl += ` H${c27 + U / 2} V${yc[0]} H${W}`;
+  sda += ` H${c27 + 0.1 * U} V${yd[1]} H${c27 + 0.8 * U} V${yd[0]} H${W}`;
+  const box = (x1, x2, txt, hi) => `<rect x="${x1 + 2}" y="108" width="${x2 - x1 - 4}" height="28" rx="5" fill="${hi ? "rgba(56,199,155,.16)" : "#222731"}" stroke="${hi ? "#38c79b" : "#2a2f38"}"/>` +
+    `<text x="${(x1 + x2) / 2}" y="128" text-anchor="middle" font-family="Noto Sans Mono" font-size="16" font-weight="600" fill="${hi ? "#38c79b" : "#98a2b3"}">${txt}</text>`;
+  document.getElementById("p4rev").innerHTML = `<svg width="${W}" height="142" viewBox="0 0 ${W} 142">
+    <text x="0" y="42" font-family="Noto Sans Mono" font-size="15" fill="#98a2b3">SCL</text><text x="0" y="88" font-family="Noto Sans Mono" font-size="15" fill="#98a2b3">SDA</text>
+    <path d="${scl.replace(/^M0/, "M" + X0)}" fill="none" stroke="#98a2b3" stroke-width="2"/>
+    <path d="${sda.replace(/^M0/, "M" + X0)}" fill="none" stroke="#38c79b" stroke-width="2.5"/>
+    ${box(X0 + 0.7 * U, X0 + 2 * U, "S")}${box(cell(0), cell(8), "0x23 read", 1)}${box(cell(8), cell(9), "A")}
+    ${box(cell(9), cell(17), "01", 1)}${box(cell(17), cell(18), "A")}${box(cell(18), cell(26), "68", 1)}${box(cell(26), cell(27), "N")}${box(cell(27), cell(28), "P")}
+  </svg>`;
+  const rev = document.getElementById("p4rev");
+  let revW = X0 - 4;
+  A(rev, [{width: "0px"}, {width: revW + "px"}], 1.2, 0.3, "both");
+
+  // The driver's log, scrolling once it is full.
+  const log = document.getElementById("p4log"), LH = 26, ROWS = 10;
+  let n = 0;
+  const line = (cls, html, t) => {
+    const e = mk("div", "ln " + cls); e.innerHTML = html; log.append(e); show(e, t);
+    if (n >= ROWS) A(log, [{transform: `translateY(${-(n - ROWS) * LH}px)`}, {transform: `translateY(${-(n - ROWS + 1) * LH}px)`}], t, 0.2);
+    n++;
+  };
+
+  // The register contents follow the datasheet: ST and CLEAR read back as 0,
+  // S is write-1-to-clear, and the status bits follow the transfer and the FIFO.
+  const status = (ta, done) => (ta ? 1 : 0) | (done ? 2 : 0) | 0x10 | (state.FIFO.length ? 0x20 : 0x40);
+  const touch = (nm, dir, t) => { A(regs[nm][dir === "w" ? "hw" : "hr"], [{opacity: 1}, {opacity: 0}], t, 0.75); setReg(nm, t); };
+  let ta = false, done = true;
+  EV.forEach((e, k) => {
+    const t = T0 + k * STEP;
+    if (e[0] === "w" || e[0] === "r") {
+      const [dir, nm, v, note] = e;
+      const op = dir === "w" ? `out32 ${nm.padEnd(4, " ")} ← ` : `in32  ${nm.padEnd(4, " ")} → `;
+      line(dir === "w" ? "wr" : "rd", `${op}<b>${nm === "FIFO" ? hex(v, 2) : hex(v, 4)}</b>${note ? `<i>${note}</i>` : ""}`, t);
+      if (dir === "w" && nm === "C") { state.C = v & ~0xB0; if (v & 0x30) state.FIFO = []; if (v & 0x80) { ta = true; done = false; } }
+      else if (dir === "w" && nm === "S") { if (v & 2) done = false; }
+      else if (dir === "w") state[nm] = v;
+      else if (nm === "FIFO") state.FIFO = state.FIFO.slice(1);
+      touch(nm, dir, t);
+      if (nm !== "S" && !(dir === "w" && nm === "C" && !(v & 0xB0)) && (nm === "FIFO" || (dir === "w" && nm === "C"))) {
+        const s2 = status(ta, done);
+        if (s2 !== state.S) { state.S = s2; setReg("S", t); }
+      }
+    } else if (e[0] === "wire") {
+      const to = e[1] >= 29 ? W : cell(e[1]);
+      A(rev, [{width: revW + "px"}, {width: to + "px"}], t, 0.3, "forwards");
+      revW = to;
+      if (e[2] === "01" || e[2] === "68") state.FIFO = state.FIFO.concat([parseInt(e[2], 16)]);
+      if (e[2] === "STOP") { ta = false; done = true; }
+      if (e[2] === "01" || e[2] === "68") touch("FIFO", "w", t + 0.15);
+      const s2 = status(ta, done);
+      if (s2 !== state.S) { state.S = s2; touch("S", "w", t + 0.15); }
+    } else {
+      line("irq", "⚡ InterruptWait() returns<i>the interrupt thread wakes</i>", t);
+      A(document.getElementById("p4lamp"), [{opacity: 0}, {opacity: 1}], t - 0.1, 0.1);
+    }
+    if (e[0] === "w" && e[1] === "C" && e[2] === 0x8001) A(document.getElementById("p4lamp"), [{opacity: 1}, {opacity: 0}], t, 0.2);
+  });
+  show(document.getElementById("p4res"), T0 + EV.length * STEP + 0.35);
+  hide(document.getElementById("p4foot"), T0 + EV.length * STEP + 0.2);
+}
+if (card === "pi4") pi4();
 document.querySelector(`section[data-card="${card}"]`).classList.add("on");
 // Frame-exact rendering: every CSS animation is paused and set to time t.
 window.gbRender = {

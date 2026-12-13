@@ -1,0 +1,68 @@
+# Narration for the GhostBoard film, one block per scene of toon.html.
+# "== <scene>" starts a block. The text is what the captions show; voice.py
+# says it with the substitutions in its SAY table (QNX as "Q N X", and so on).
+#
+# The pitch: a bug found with no hardware (cold); why embedded testing is
+# hard (problem, field, need); GhostBoard (title, how); it is real (proof,
+# stats, phone); what it finds (zap to prs); can it be trusted (truth, pi4,
+# pi4run); who it is for (why, end).
+
+== cold
+We asked this motor for ten percent reverse. It ran at ninety. A bug in QNX's own sample code, found with no motor at all.
+
+== problem
+Embedded teams wait on hardware. Boards come late, and there are never enough to go around.
+
+== field
+And the bugs that matter come on bad days. A car's sensor picks up noise, once, on the highway. Back on the bench, it works fine. How do you test that?
+
+== need
+So the code that handles failure gets tested least. What's needed: hardware for everyone, running the real program unchanged, that fails on command, the same way every time.
+
+== title
+That's why we built GhostBoard: virtual Raspberry Pi hardware for QNX 8.0.
+
+== how
+It works because of how QNX is built: a driver is just a program that answers messages. So GhostBoard swaps in its own drivers, on the same device paths. Your program can't tell.
+
+== proof
+This is real QNX 8.0, in QEMU, with no board attached, running QNX's own sample, unmodified.
+
+== stats
+All 31 of QNX's hardware samples run on it.
+
+== phone
+Your phone can be the hardware, too. Tilt it, and QNX reads the tilt. Cover the camera, and the light sensor goes dark.
+
+== zap
+Now, what real boards can't do: the bad day, on command. Flip one bit on the wire,
+
+== noise
+and QNX's sample prints 8 degrees in a 30-degree room. It never checks the sensor's checksum. GhostBoard caught it with one command, and no sensor.
+
+== crash
+Kill a driver, and QNX restarts it. That uncovered two more bugs, in the samples' I2C library.
+
+== stepper
+We even tested samples QNX hadn't released yet. This stepper should step backwards, but first it lurches forward.
+
+== findings
+Fourteen defects in QNX's sample code, seven before release, and not one needed a board.
+
+== prs
+We sent QNX six pull requests and three issues. Their engineer replied: thanks for the review. And in the library they merged, that throttle bug is fixed.
+
+== truth
+But can a virtual board be trusted? Its chips match recordings of real ones, byte for byte.
+
+== pi4
+QNX's own Raspberry Pi 4 I2C driver runs on it unchanged, on a controller model built from Broadcom's datasheet. All 12 I2C samples pass.
+
+== pi4run
+Then we broke the bus under it. The driver reported success with an old reading, and turned a good read into an error. Two bugs in a real driver, with no Pi in the room.
+
+== why
+So car teams can test before the boards exist, and rehearse the failures safety standards ask for. And students can learn QNX with no board at all.
+
+== end
+GhostBoard. Test before the hardware exists. Then break it, on purpose.

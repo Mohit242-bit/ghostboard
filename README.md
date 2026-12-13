@@ -4,9 +4,9 @@ Virtual Raspberry Pi hardware for QNX 8.0. QNX's own hardware samples run unmodi
 
 [![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml) [![QNX SDP 8.0](https://img.shields.io/badge/QNX-SDP%208.0-1C1917)](#qnx-parts-used) [![target: QEMU x86_64](https://img.shields.io/badge/target-QEMU%20x86__64-3178C6)](#quick-start) [![also builds for aarch64le](https://img.shields.io/badge/also%20builds-aarch64le-3178C6)](#quick-start) [![real-chip recordings: 7 of 7 match](https://img.shields.io/badge/real--chip%20recordings-7%20of%207%20match-2ea44f)](#checked-against-real-chips) [![QNX's Pi 4 I2C driver: 12 of 12 samples](https://img.shields.io/badge/QNX%27s%20Pi%204%20I2C%20driver-12%20of%2012%20samples-2ea44f)](#qnxs-own-raspberry-pi-4-driver-on-ghostboard) [![QNX Global Hackathon 2026: Low-level Software](https://img.shields.io/badge/QNX%20Global%20Hackathon%202026-Low--level%20Software-8B5CF6)](https://devpost.com/software/ghostboard-t1cngj) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](LICENSE)
 
-[![Demo video (2:49)](docs/media/video.jpg)](https://youtu.be/OPfp5BLXDxw)
+[![Demo video (2:48)](docs/media/video.jpg)](https://youtu.be/Gm_jJzPqmbQ)
 
-[Demo video](https://youtu.be/OPfp5BLXDxw) · [Recorded QNX sessions in your browser](https://mohit242-bit.github.io/ghostboard/demo/) · [Codelab](https://mohit242-bit.github.io/ghostboard/codelab/) ([sent to QNX](https://github.com/qnx/codelabs/pull/121))
+[Demo video](https://youtu.be/Gm_jJzPqmbQ) · [Recorded QNX sessions in your browser](https://mohit242-bit.github.io/ghostboard/demo/) · [Codelab](https://mohit242-bit.github.io/ghostboard/codelab/) ([sent to QNX](https://github.com/qnx/codelabs/pull/121))
 
 | 31 / 31 | 12 / 12 | 25 | 7 / 7 | 14 + 2 | 6 |
 |:-:|:-:|:-:|:-:|:-:|:-:|
@@ -15,6 +15,12 @@ Virtual Raspberry Pi hardware for QNX 8.0. QNX's own hardware samples run unmodi
 ## Why
 
 The code that handles a failing part is the hardest code in a device to test. A loose wire or a noisy bus does not fail on demand, and never the same way twice, and in many projects the board arrives after the software is due. On QNX a driver is an ordinary process that answers messages, so a program cannot tell a hardware driver from one that only pretends, and that one can fail on command. Run against GhostBoard, QNX's own sample programs showed 14 defects that a healthy bench never shows. QNX's own Raspberry Pi 4 I2C driver, run on GhostBoard's model of the Pi's I2C controller, showed 2 more.
+
+## Who it is for
+
+- **Teams building on QNX before the boards exist.** The software can be tested while the hardware is still being made, or is shared between people, so the failure paths get tested early and not last.
+- **Safety-critical work.** Safety standards for road vehicles, such as ISO 26262, list fault injection among their test methods. GhostBoard injects those faults on demand and repeats them exactly, with no real device at risk.
+- **People learning QNX.** The [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) needs no board, and the recorded sessions need nothing installed.
 
 ## Try it
 

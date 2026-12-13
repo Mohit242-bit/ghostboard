@@ -2,6 +2,7 @@
 // Render one segment of the demo video, frame by frame, with headless Chrome.
 //
 //   node --experimental-websocket tools/video/render.mjs <out.mp4> <url> <seconds> [start] [fps] [speed]
+//   (with <out> ending in .json: write the page's gbRender.timeline() instead)
 //
 // The page must define window.gbRender = { ready: Promise, at(t) }: the bench's
 // replay page in render mode (?replay=<scene>&render) or tools/video/cards.html.
@@ -28,7 +29,8 @@ const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), "gb-render-"));
 const chrome = spawn(process.env.CHROME || "google-chrome", [
   "--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--hide-scrollbars",
-  "--mute-audio", "--no-first-run", "--no-default-browser-check", "--force-color-profile=srgb", "about:blank",
+  "--mute-audio", "--no-first-run", "--no-default-browser-check", "--force-color-profile=srgb",
+  ...(process.env.CHROME_FLAGS ? process.env.CHROME_FLAGS.split(" ") : []), "about:blank",
 ], { stdio: "ignore" });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -86,6 +88,12 @@ async function main() {
   await evaluate("window.gbRender.ready");
   await evaluate("document.fonts.ready.then(() => true)");
 
+  if (out.endsWith(".json")) {          // the page's timeline (tools/video/toon), not frames
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(out, JSON.stringify(await evaluate("window.gbRender.timeline()"), null, 1));
+    console.log(`${out}: timeline`);
+    return;
+  }
   const ff = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg",
     "-framerate", String(fps), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
     "-pix_fmt", "yuv420p", "-r", String(fps), "-movflags", "+faststart", out], { stdio: ["pipe", "inherit", "inherit"] });

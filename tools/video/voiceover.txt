@@ -20,11 +20,11 @@ That works because on Q-N-X, a driver is just a program. So we swapped the hardw
 == conformance
 And it's not just one sample. All thirty-one of them pass.
 
+== realchips
+Our chips match recordings of real ones: seven of seven, byte for byte.
+
 == phone
 You can even use a phone as the hardware. When I tilt it, Q-N-X reads the tilt. That blinking light is Q-N-X switching an L-E-D. And when I cover the camera, the light sensor goes dark.
-
-== loop
-Now the fun part: fake hardware is hardware we can break on purpose.
 
 == sht3x-noise
 So we flip one bit on the wire. Suddenly the sample says eight degrees, in a thirty-degree room. The sensor sends a checksum to catch this, but the sample never looks. Twelve lines fix that.
@@ -44,8 +44,14 @@ So we sent Q-N-X six pull requests and three issues. Their engineer replied: tha
 == findings
 Altogether, that's fourteen defects, seven of them caught before release.
 
+== pi4
+Then we went one level lower: Q-N-X's own Raspberry Pi driver, unchanged, on our model of the Pi's I2C chip. All twelve I2C samples pass.
+
+== pi4-driver
+Here, Q-N-X's driver reads the light sensor. Then, two faults. If the sensor holds the clock too long, the driver says success, and hands back the old reading. If its thread is held for two milliseconds, it calls a good read an error. Fifteen lines fix both.
+
 == why
-So why does this matter? Think of a car. Its software is written long before its hardware is ready. With GhostBoard, teams test on real Q-N-X from day one, and practise the failures safety standards ask for, without breaking anything. Q-N-X can check samples before they ship. And students can learn with no board at all.
+With GhostBoard, teams test on real Q-N-X from day one, and practise the failures safety standards ask for, without breaking anything. Q-N-X can check samples before they ship. And students can learn with no board at all.
 
 == end
 That's GhostBoard. Test your code before the hardware exists. Then break it, on purpose.

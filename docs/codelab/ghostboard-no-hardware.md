@@ -19,7 +19,7 @@ Duration: 3:00
 
 This codelab teaches one task: testing QNX hardware code when you have no hardware.
 
-<video id="OPfp5BLXDxw"></video>
+<video id="Gm_jJzPqmbQ"></video>
 
 By the end of this codelab, QNX's own temperature sample will have printed a temperature that is wrong, you will have fixed it in C, and your version will refuse to print it:
 

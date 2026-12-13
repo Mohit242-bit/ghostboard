@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GhostBoard: the film</title>
+<!--
+  The GhostBoard film, drawn in the browser and rendered frame by frame by
+  tools/video/render.mjs (see tools/video/toon/build.sh).
+
+  Every scene is in scenes.js. Cartoon scenes are SVG drawn here; "screen"
+  scenes show real sessions recorded on QNX 8.0 (docs/demo, ?replay=...&render)
+  or the phone clip, inside a drawn monitor. The narration's word timings
+  (build/video/toon/voice/voice.json, from voice.py) set how long each scene
+  lasts, when things happen in it, and the captions.
+
+  Open toon.html?t=12.5 to see the film at 12.5 s, or ?scene=how&t=3.
+  SPDX-License-Identifier: Apache-2.0
+-->
+<style>
+@font-face{font-family:Anton;src:url(fonts/Anton-Regular.ttf)}
+@font-face{font-family:Fraunces;src:url(fonts/Fraunces.ttf);font-weight:100 900}
+@font-face{font-family:Fraunces;src:url(fonts/Fraunces-Italic.ttf);font-style:italic;font-weight:100 900}
+@font-face{font-family:"DM Sans";src:url(fonts/DMSans.ttf);font-weight:100 1000}
+@font-face{font-family:JBM;src:url(fonts/JetBrainsMono.ttf);font-weight:100 800}
+:root{--paper:#f3ead7;--ink:#23284f}
+html,body{margin:0;width:100vw;height:100vh;overflow:hidden;background:#111}
+#film{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:var(--paper)}
+.scene{position:absolute;inset:0;overflow:hidden;visibility:hidden;background:var(--paper)}
+.scene.on{visibility:visible}
+.scene>svg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.scene .html{position:absolute;inset:0}
+svg text{font-family:"DM Sans";fill:var(--ink)}
+.eye,.blink,.spin,.pivot{transform-box:fill-box;transform-origin:center}
+/* a screen showing a real session: the page, scaled into the monitor's glass */
+.glass{position:absolute;overflow:hidden;background:#0f1115;border-radius:6px}
+.glass iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#0f1115}
+.glass img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* paper grain over everything */
+#grain{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:.5}
+/* captions: the words of the line, each lit as it is said */
+#cap{position:absolute;left:70px;bottom:46px;max-width:1240px;padding:14px 24px 16px;background:#fbf6ea;border:3.5px solid var(--ink);border-radius:8px;
+  box-shadow:6px 6px 0 var(--ink);font:600 35px/1.28 "DM Sans";color:var(--ink);letter-spacing:-.2px;opacity:0}
+#cap span{color:rgba(35,40,79,.26);padding:0 1px;background-repeat:no-repeat;background-position:0 88%;
+  background-image:linear-gradient(#f3c443,#f3c443);background-size:0 42%}
+#cap span.said{color:var(--ink)}
+/* the tag in the corner: which figure this is, or that the screen is a real QNX session */
+#tag{position:absolute;right:56px;top:40px;padding:9px 16px 9px;background:#fbf6ea;border:3px solid var(--ink);border-radius:6px;
+  font:700 22px/1 JBM;letter-spacing:.05em;color:var(--ink);text-transform:uppercase;transform:rotate(1.2deg);box-shadow:4px 4px 0 var(--ink);opacity:0}
+#tag b{display:inline-block;width:13px;height:13px;border-radius:50%;background:#d8452f;margin-right:9px;vertical-align:-1px}
+#tag.real{background:#23284f;color:#fbf6ea;box-shadow:4px 4px 0 #d8452f}
+#wipe{position:absolute;inset:0;pointer-events:none}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- Hand-drawn lines "boil": the same drawing, displaced by one of nine noise images (noise/), changed 12 times a second. -->
+    <filter id="boil" filterUnits="userSpaceOnUse" x="-40" y="-40" width="2000" height="1160" color-interpolation-filters="sRGB">
+      <feImage class="nimg" href="noise/n1.png" x="0" y="0" width="1920" height="1080" preserveAspectRatio="none" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="9" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <!-- Rubber-stamp ink: rough edges and gaps. -->
+    <filter id="stampink" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="g"/>
+      <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 1.45" result="m"/>
+      <feComposite in="SourceGraphic" in2="m" operator="in" result="s"/>
+      <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3" result="d"/>
+      <feDisplacementMap in="s" in2="d" scale="6" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <!-- Halftone dots, for shading and for walls. -->
+    <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="5.5" cy="5.5" r="2.5" fill="#23284f"/></pattern>
+    <pattern id="dotsS" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="4" cy="4" r="1.5" fill="#23284f"/></pattern>
+    <pattern id="dotsW" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="5.5" cy="5.5" r="2.4" fill="#fbf6ea"/></pattern>
+    <pattern id="wall" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="8" cy="8" r="2.1" fill="#23284f" fill-opacity=".16"/></pattern>
+    <pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="12" stroke="#23284f" stroke-width="2.5" stroke-opacity=".5"/></pattern>
+  </defs>
+</svg>
+<div id="film">
+  <div id="scenes"></div>
+  <svg id="wipe" viewBox="0 0 1920 1080"><path id="wipeline" d="" fill="none" stroke="#23284f" stroke-width="9" stroke-linecap="round"/></svg>
+  <canvas id="grain" width="960" height="540"></canvas>
+  <div id="tag"></div>
+  <div id="cap"></div>
+</div>
+<script src="lib.js"></script>
+<script src="scenes.js"></script>
+<script src="engine.js"></script>
+</body>
+</html>

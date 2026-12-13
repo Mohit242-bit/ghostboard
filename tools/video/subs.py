@@ -22,6 +22,9 @@ share of the characters would put it, so it changes as the next phrase starts.
 Prints the words per second of each block, and warns when a recording would
 run into the next one.
 
+With GB_SUBS_FILL=1, a block with no recording yet is still captioned, in
+orange and timed from the script, so a preview shows the lines left to record.
+
 SPDX-License-Identifier: Apache-2.0
 """
 import os
@@ -167,11 +170,17 @@ def main():
     for i, name in enumerate(order):
         t0 = start_of[name] + LEAD
         slot_end = (start_of[order[i + 1]] if i + 1 < len(order) else end) - GAP
+        todo = False
         if durations:
             if name not in durations:
-                print("%-18s no recording, no captions" % name)
-                continue
-            t1 = t0 + durations[name]
+                if not os.environ.get("GB_SUBS_FILL"):
+                    print("%-18s no recording, no captions" % name)
+                    continue
+                print("%-18s no recording: its line is shown in orange, from the script" % name)
+                todo = True
+                t1 = slot_end
+            else:
+                t1 = t0 + durations[name]
         else:
             t1 = slot_end
         text = said[name]
@@ -216,12 +225,13 @@ def main():
             a, b = t0 + edges[k], t0 + edges[k + 1] - 0.05
             if durations and k == len(parts) - 1:
                 b = min(b + LINGER, hard)
-            events.append((a, b, p))
+            events.append((a, b, ("{\\c&H57A6FF&}" if todo else "") + p))
     files = [("captions", spoken_to_written)]
     if not durations:                     # the teleprompter follows the script, not a take
         files.insert(0, ("teleprompter", lambda s: s))
     for name, fix in files:
-        srt = ["%d\n%s --> %s\n%s\n" % (i + 1, srt_time(a), srt_time(b), fix(p)) for i, (a, b, p) in enumerate(events)]
+        srt = ["%d\n%s --> %s\n%s\n" % (i + 1, srt_time(a), srt_time(b), fix(re.sub(r"\{[^}]*\}", "", p)))
+               for i, (a, b, p) in enumerate(events)]
         open(os.path.join(OUT, name + ".srt"), "w").write("\n".join(srt))
         ass = ["Dialogue: 0,%s,%s,Default,,0,0,0,,%s" % (ass_time(a), ass_time(b), fix(p)) for a, b, p in events]
         open(os.path.join(OUT, name + ".ass"), "w").write(ASS_HEAD + "\n".join(ass) + "\n")

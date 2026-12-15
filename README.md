@@ -130,7 +130,7 @@ Both faults, recorded on QNX 8.0 with QNX's driver: [watch the session in your b
 
 ![QNX's Raspberry Pi 4 SPI driver reads the MCP3008, register by register. As published, the last write to CLK is the MAX7219's set-up, so the read moves at 10 MHz; with spi-fixes.patch, the driver writes the MCP3008's own rate, 1 MHz, before the transfer](docs/media/pi4-spi-driver.png)
 
-The full traces, with and without the fix, are in [docs/bsp.md](docs/bsp.md).
+The full traces, with and without the fix, are in [docs/bsp.md](docs/bsp.md). Both runs, recorded on QNX 8.0 with QNX's driver: [watch the session in your browser](https://mohit242-bit.github.io/ghostboard/demo/?replay=pi4-spi-driver).
 
 These three are in the board support package's drivers, not in the QNX OS. The SPI driver waits for its interrupt on a semaphore, which keeps a post made before the wait, so it does not have defect O.
 

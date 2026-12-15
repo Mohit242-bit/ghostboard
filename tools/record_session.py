@@ -482,9 +482,54 @@ def scene_pi4():
         os.environ.pop("GHOST_I2C", None)
 
 
+def scene_pi4_spi():
+    os.environ["GHOST_SPI"] = "bsp"         # QNX's own Raspberry Pi 4 SPI driver (make bsp)
+    try:
+        ghost("start", "joystick-matrix-game")
+        ghost("spi", "none")
+        r = Recorder("pi4-spi-driver", "QNX's own Raspberry Pi 4 SPI driver on GhostBoard, and the clock it gets wrong")
+        r.start()
+        r.caption("In place of GhostBoard's SPI driver: QNX's own Raspberry Pi 4 driver, spi-bcm2711, built unchanged.")
+        r.shell('pidin -F "%a %N" | grep -E "ghostd|bcm2711"', "sh", 'pidin -F "%a %N" | grep -E "ghostd|bcm2711"')
+        time.sleep(2.2)
+        r.caption("It drives our model of the Pi's SPI controller, register by register. QNX's joystick game: "
+                  "an MCP3008 and a MAX7219 on one bus.")
+        r.run("joystick-matrix-game")
+        time.sleep(1.6)
+        for x, y in ((1023, 512), (512, 1023), (0, 512), (512, 512)):
+            setv("joystick", "x", x)
+            setv("joystick", "y", y)
+            time.sleep(0.9)
+        r.stop_program("joystick-matrix-game")
+        time.sleep(0.4)
+        r.caption("QNX's joystick sample sets the MCP3008 to 1 MHz, its LED matrix sample sets the MAX7219 to 10 MHz. "
+                  "A probe does both, then reads the MCP3008.")
+        r.run("spi-rates", "2")
+        r.wait_exit("spi-rates")
+        time.sleep(1.2)
+        r.caption("The bus log: the MCP3008 was read at 10 MHz, faster than it is rated for. "
+                  "The controller has one clock for both chip selects, and the driver sets it only at set-up.")
+        time.sleep(4.2)
+        r.caption("The same probe, on the driver with a 16-line fix that sets each device's own clock at the start of each transfer.")
+        os.environ["GHOST_SPI"] = "bsp-fixed"
+        r.shell("GHOST_SPI=bsp-fixed tools/ghost start joystick-matrix-game", "start", "joystick-matrix-game")
+        with r.lock:
+            r.log_after = 0                 # ghostd restarted: its log starts again
+        time.sleep(1.0)
+        r.run("spi-rates", "2")
+        r.wait_exit("spi-rates")
+        time.sleep(1.2)
+        r.caption("Now the MCP3008 is read at 1 MHz. The defect is in the BSP's SPI driver, not in the QNX OS.")
+        time.sleep(3.4)
+        return r
+    finally:
+        os.environ.pop("GHOST_SPI", None)
+
+
 SCENES = [("qnx-proof", scene_proof), ("button", scene_button), ("sht3x-noise", scene_sht3x), ("crash", scene_crash),
           ("relay", scene_relay), ("rover", scene_rover), ("servo-pr1", scene_servo),
-          ("motor-reverse", scene_motor), ("stepper-backwards", scene_stepper), ("pi4-driver", scene_pi4)]
+          ("motor-reverse", scene_motor), ("stepper-backwards", scene_stepper), ("pi4-driver", scene_pi4),
+          ("pi4-spi-driver", scene_pi4_spi)]
 
 
 def main():

@@ -58,5 +58,11 @@
   "title": "QNX's own Raspberry Pi 4 I2C driver on GhostBoard, and two faults it mishandles",
   "duration": 23.005,
   "recorded": "2026-12-13"
+ },
+ {
+  "name": "pi4-spi-driver",
+  "title": "QNX's own Raspberry Pi 4 SPI driver on GhostBoard, and the clock it gets wrong",
+  "duration": 22.346,
+  "recorded": "2026-12-15"
  }
 ]

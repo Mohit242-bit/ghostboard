@@ -1,6 +1,6 @@
 # GhostBoard
 
-**Virtual Raspberry Pi hardware for QNX 8.0, down to the Pi's own controllers. QNX's 31 hardware samples and QNX's own Raspberry Pi 4 I2C and SPI drivers run on it unchanged, and every part can fail on command. It found 17 defects in QNX's sample code and Pi 4 BSP drivers: 7 pull requests and 3 issues sent to QNX.**
+**Virtual Raspberry Pi hardware for QNX 8.0, down to the Pi's own controllers. QNX's 31 hardware samples and QNX's own Raspberry Pi 4 I2C and SPI drivers run on it unchanged, and every part can fail on command. It found 17 defects in QNX's sample code and Pi 4 BSP drivers: 8 pull requests and 3 issues sent to QNX.**
 
 [![ci](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohit242-bit/ghostboard/actions/workflows/ci.yml) [![QNX SDP 8.0](https://img.shields.io/badge/QNX-SDP%208.0-1C1917)](#qnx-parts-used) [![QNX's Pi 4 I2C and SPI drivers: 19 of 19 samples](https://img.shields.io/badge/QNX%27s%20Pi%204%20I2C%20%2B%20SPI%20drivers-19%20of%2019%20samples-2ea44f)](#qnxs-own-pi-4-drivers-on-virtual-silicon) [![real-chip recordings: 7 of 7 match](https://img.shields.io/badge/real--chip%20recordings-7%20of%207%20match-2ea44f)](#can-a-virtual-board-be-trusted) [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](LICENSE)
 
@@ -11,7 +11,7 @@
 </tr>
 </table>
 
-| **31 / 31** | **19 / 19** | **17** | **7 + 3** | **7 / 7** |
+| **31 / 31** | **19 / 19** | **17** | **8 + 3** | **7 / 7** |
 |:-:|:-:|:-:|:-:|:-:|
 | QNX hardware samples run unmodified | of them also through QNX's own Pi 4 I2C and SPI drivers | defects found in QNX's sample code and Pi 4 BSP drivers | pull requests and issues sent to QNX | recordings of physical chips reproduced |
 
@@ -23,7 +23,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/defects-dark.svg">
-  <img src="docs/media/defects.svg" alt="The 17 defects as cards in three rows. QNX's Raspberry Pi 4 BSP drivers: O, a finished transfer reported as failed, and P, a clock-stretch timeout reported as success, both in the I2C driver and in pull request 2; Q, each chip select gets the clock rate set last, in the SPI driver, fix written. The I2C and SPI libraries: A and B, recovery after a driver restart, pull request 3. Sample programs: C to N, with their pull requests and issues">
+  <img src="docs/media/defects.svg" alt="The 17 defects as cards in three rows. QNX's Raspberry Pi 4 BSP drivers: O, a finished transfer reported as failed, and P, a clock-stretch timeout reported as success, both in the I2C driver and in pull request 2; Q, each chip select gets the clock rate set last, in the SPI driver and in pull request 3. The I2C and SPI libraries: A and B, recovery after a driver restart, pull request 3. Sample programs: C to N, with their pull requests and issues">
 </picture>
 
 ### Q. QNX's Pi 4 SPI driver reads a 3.6 MHz chip at 10 MHz
@@ -55,7 +55,7 @@ All 17, how each was found, and each fix: [below](#all-17-defects).
 |---|---|
 | Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers, on which QNX's own Pi 4 drivers run unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407) and [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433); [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA channels behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). The `/dev/gpio/msg` [resource manager](src/ghostd/gpio.c#L79-L181), with [pin edges sent as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts) checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0 |
 | Design | One command for the whole bench ([`tools/ghost`](tools/ghost)), a web bench served from QNX, a phone as the sensors, hardware tests as text files ([`scenarios/`](scenarios)), new I2C chips with no C code ([`chips/`](chips)), a [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) and [recorded sessions](https://mohit242-bit.github.io/ghostboard/demo/) that need nothing installed |
-| Potential impact | [17 defects](#all-17-defects) in QNX's code: 3 in its Pi 4 BSP drivers, 14 in its samples, 7 of them before release. 7 pull requests and 3 issues sent; the PCA9685 sample's author asked for the fixes as a pull request. Every step is [dated and public](#timeline) |
+| Potential impact | [17 defects](#all-17-defects) in QNX's code: 3 in its Pi 4 BSP drivers, 14 in its samples, 7 of them before release. 8 pull requests and 3 issues sent; the PCA9685 sample's author asked for the fixes as a pull request. Every step is [dated and public](#timeline) |
 | Innovation & AI creativity | Board support drivers from QNX run on virtual silicon that can hold their thread at the moment that matters, or stretch the clock past its timeout. A program cannot tell GhostBoard from a Pi, because on QNX a driver is a process. A coding agent can run the bench through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py): start samples, set inputs, inject faults, read the bus |
 
 ## How it works
@@ -88,7 +88,7 @@ GhostBoard's own I2C and SPI drivers are deliberately thin. The part that does a
 | How the driver reaches it | [`bsc_shim.h`](src/bsp/bsc_shim.h): `in32()`, `out32()`, `mmap_device_io()`, `InterruptAttachThread()`, `InterruptWait()` | [`spi_shim.h`](src/bsp/spi_shim.h): `in32()`, `out32()`, `mmap()`, `InterruptAttachEvent()`, `InterruptUnmask()` |
 | Commands of its own | `ghost bsc preempt <us>`: hold the driver's thread just after it starts a transfer. `ghost bsc clkt`: a sensor stretches the clock past the timeout | `ghost spi trace`: log every register access |
 | QNX's samples through it | **12 of 12** I2C sample programs | **7 of 7** SPI sample programs, the LED strips by DMA |
-| Defects found | O and P, fixed by [`fixes.patch`](src/bsp/fixes.patch), sent to QNX as [pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2) | Q, fixed by [`spi-fixes.patch`](src/bsp/spi-fixes.patch) |
+| Defects found | O and P, fixed by [`fixes.patch`](src/bsp/fixes.patch), sent to QNX as [pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2) | Q, fixed by [`spi-fixes.patch`](src/bsp/spi-fixes.patch), sent to QNX as [pull request #3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3) |
 
 QNX's source is fetched at a pinned commit and every file is checked by SHA-256 ([`tools/fetch-bsp.sh`](tools/fetch-bsp.sh)); nothing of QNX's is stored in this repository. Both drivers also build for aarch64le; they run here on x86_64. `tests/bsp/run.py` runs the samples through them and then breaks the controllers ([full results](docs/bsp.md)):
 
@@ -182,7 +182,7 @@ Every step is public and dated: commits in this repository, and pull requests an
 | Dec 10 | Pull requests [#3](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/3), [#4](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/4), [#5](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/5), [#6](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/6) and issues [#7](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/7), [#8](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/8), [#9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9) to QNX's samples; a [review of QNX's unreleased PCA9685 sample](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/1#issuecomment-7595024214); the [codelab](https://github.com/qnx/codelabs/pull/121) to qnx/codelabs |
 | Dec 11 | The PCA9685 sample's author asks for the review's fixes as a pull request: [#11](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/11). [#12](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/12) for the stepper |
 | Dec 13 | The part models checked against recordings of physical chips ([`e0f5deb`](https://github.com/Mohit242-bit/ghostboard/commit/e0f5deb)); QNX's own Pi 4 I2C driver runs on GhostBoard ([`2ea014c`](https://github.com/Mohit242-bit/ghostboard/commit/2ea014c)) and shows O and P ([`7c442ac`](https://github.com/Mohit242-bit/ghostboard/commit/7c442ac)) |
-| Dec 15 | The I2C driver fix sent to QNX: [BSP pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2). QNX's own Pi 4 SPI driver runs on GhostBoard and shows Q ([`9a99685`](https://github.com/Mohit242-bit/ghostboard/commit/9a99685)) |
+| Dec 15 | The I2C driver fix sent to QNX: [BSP pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2). QNX's own Pi 4 SPI driver runs on GhostBoard and shows Q ([`9a99685`](https://github.com/Mohit242-bit/ghostboard/commit/9a99685)); its fix sent too: [BSP pull request #3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3) |
 
 ## QNX parts used
 
@@ -223,7 +223,7 @@ These are defects in QNX's sample code and in its Raspberry Pi 4 board support p
 | | Where | Defect | At QNX |
 |---|---|---|---|
 | O, P | Pi 4 I2C driver (BSP) | a transfer that worked reported as failed; a clock-stretch timeout reported as success | [BSP PR #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2) |
-| Q | Pi 4 SPI driver (BSP) | each chip select gets the clock rate set last | fix in [`spi-fixes.patch`](src/bsp/spi-fixes.patch) |
+| Q | Pi 4 SPI driver (BSP) | each chip select gets the clock rate set last | [BSP PR #3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3) |
 | A, B | I2C/SPI client libraries | no recovery after a driver restart; other threads can freeze | [PR #3](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/3) |
 | C | temperature (SHT3x) | corrupted readings printed as valid | [PR #4](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/4) |
 | D | light sensor, ADC | exit on the first failed read | [issue #7](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/7) |

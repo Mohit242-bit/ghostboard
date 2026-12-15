@@ -460,7 +460,7 @@ FIGURES = {
 
 
 def main(argv):
-    spi_pr = None
+    spi_pr = 3  # the SPI fix, sent to QNX's BSP as pull request 3
     if "--spi-pr" in argv:
         spi_pr = int(argv[argv.index("--spi-pr") + 1])
     png_dir = argv[argv.index("--png") + 1] if "--png" in argv else None

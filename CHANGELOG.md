@@ -7,6 +7,7 @@ All notable changes to GhostBoard are in this file. The format follows [Keep a C
 ### Changed
 
 - The SPI clock fix (defect **Q**) is sent to QNX as [BSP pull request #3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3): 8 pull requests and 3 issues in all.
+- The README is a quarter shorter. How GhostBoard works and QNX's own Pi 4 drivers come first, then what it found; the sample defects' write-ups are shorter, and the four notes not yet confirmed on hardware are gone.
 
 ## [1.2.0] - 2026-12-15
 

@@ -12,6 +12,7 @@
  * that move bytes between memory and the model's FIFOs, as the BCM2711's DMA
  * engine does for the SPI.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #ifndef GB_SPI_SHIM_H

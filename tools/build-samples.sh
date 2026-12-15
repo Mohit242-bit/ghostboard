@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build QNX's official hardware samples, unmodified, for the conformance suite.
 # Sources come from third_party/hcs (see tools/fetch-third-party.sh).
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -e
 ARCH="${1:-x86_64}"

@@ -10,6 +10,7 @@ synthesised below from sine waves and noise, so there is nothing to license:
 a soft electric-piano groove (Fmaj7, Em7, Dm7, Cmaj7) whose four-bar intro
 ends exactly when the title appears, and which ducks under the voice.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

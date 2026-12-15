@@ -4,6 +4,7 @@
  * so the driver (and through it the application) blocks exactly as long as
  * the simulated transfer takes.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "ghostd.h"

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
+# SPDX-License-Identifier: Apache-2.0
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Mohit242-bit/ghostboard/security/advisories/new
+    about: Privately, as SECURITY.md says. Please do not open a public issue for it.
+  - name: A defect in QNX's sample programs
+    url: https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues
+    about: QNX's samples are QNX's to fix. GhostBoard keeps its fixes in docs/upstream.

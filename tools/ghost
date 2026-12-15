@@ -29,6 +29,7 @@
 #
 # The VM's SSH and bench ports are forwarded to 127.0.0.1 only.
 #
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

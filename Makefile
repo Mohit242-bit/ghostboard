@@ -10,6 +10,7 @@
 # Before the first QNX build:   source ~/qnx800/qnxsdp-env.sh
 #                               tools/fetch-third-party.sh
 #
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 
 ARCH    ?= x86_64

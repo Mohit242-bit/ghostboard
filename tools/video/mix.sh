@@ -16,6 +16,7 @@
 #   ghostboard-demo-voice-nocaps.mp4  voice only (upload captions.srt with it)
 # Needs ghostboard-demo.mp4 and timeline.txt from tools/video/build.sh.
 #
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

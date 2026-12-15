@@ -1,7 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
+# SPDX-License-Identifier: Apache-2.0
+#
 # Host-side checks. They need no QNX licence: the part models, the fault
 # engine and the campaign's grading are portable C and Python. The QNX-side
-# results (docs/conformance.md, docs/robustness.md) are generated on a QNX
-# 8.0 target with tests/conformance/run.py and tests/chaos/campaign.py.
+# results (the README's "Every result" and "Fault campaign") come from a QNX
+# 8.0 target, with tests/conformance/run.py and tests/chaos/campaign.py.
 name: ci
 on:
   push:
@@ -20,3 +23,11 @@ jobs:
         run: python3 tests/chaos/campaign.py --self-test
       - name: Fuzz every part model and the fault engine for 60 s (clang libFuzzer)
         run: make fuzz FUZZ_SECONDS=60
+      - name: The diagrams in docs/media are the ones tools/diagrams.py draws
+        run: python3 tools/diagrams.py && git diff --exit-code -- docs/media
+  licences:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every file states its licence and copyright (REUSE)
+        uses: fsfe/reuse-action@v6

@@ -1,5 +1,6 @@
 #!/bin/sh
 # Turn a file into a C array: embed.sh <file> <symbol>
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -e
 printf '/* Generated from %s. Do not edit. */\n' "$1"

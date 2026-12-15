@@ -5,6 +5,7 @@
  * answers the I2C and SPI bus drivers over native message passing, and
  * serves the bench web page.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "ghostd.h"

@@ -2,6 +2,7 @@
  * GPIO parts: LED, RGB LED, relay, button, PIR sensor, 7-segment displays,
  * keypad, rotary encoder, HC-SR04 ultrasonic ranger, servo, DRV8833 motor driver.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

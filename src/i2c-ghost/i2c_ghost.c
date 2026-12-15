@@ -11,6 +11,7 @@
  * Start it the way a real I2C driver is started, for example:
  *     i2c-ghost -b 1 --u1     (registers /dev/i2c1, presents itself as bus 1)
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb_ipc.h"

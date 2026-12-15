@@ -2,6 +2,7 @@
  * SPI parts: MAX7219 8x8 LED matrix driver, MCP3008 10-bit ADC (with a
  * joystick on channels 0 and 1), WS281x LED strip driven from MOSI.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

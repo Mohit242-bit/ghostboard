@@ -10,6 +10,7 @@
  * Start it the way a real SPI driver is started:
  *     spi-ghost -c /etc/ghostboard/spi.conf
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb_ipc.h"

@@ -7,6 +7,7 @@
 #
 #   tools/fetch-bsp.sh [destination]      (default: build/bsp)
 #
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -eu
 

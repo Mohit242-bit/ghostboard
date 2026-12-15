@@ -10,6 +10,7 @@
  *
  * Board file:  rover name=rover motors=<part> sonar=<part> imu=<part>
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

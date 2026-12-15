@@ -5,6 +5,7 @@
  * timers, transaction log). The QNX daemon (src/ghostd) and the host unit
  * tests (tests/host) both drive it through this header.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #ifndef GB_H

@@ -10,6 +10,7 @@
  * Run with the I2C driver stopped:  i2c_lock_repro
  * Exit status 0: the bug reproduced (the second thread stayed blocked).
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <pthread.h>

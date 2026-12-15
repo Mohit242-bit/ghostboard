@@ -24,6 +24,7 @@
  *   motorhat name=hat addr=0x60 dc=3          a DC motor on terminals M3
  *   motorhat name=hat addr=0x60 stepper=1     a 200-step stepper on M1 and M2
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

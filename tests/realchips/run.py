@@ -21,6 +21,7 @@ For each display recording (an Arduino driving an HD44780 in 4-bit mode):
 
 Usage: run.py <replay binary> [report.md]. Exit status 1 if anything differs.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import hashlib

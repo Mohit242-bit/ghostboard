@@ -3,6 +3,7 @@
 # (cards.html?card=proof): our pull requests, the reply on QNX's pull
 # request #1, the line issue #9 proposed and the same line as QNX merged it.
 # Writes build/video/proof/*.png. Needs google-chrome and node 20 or later.
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

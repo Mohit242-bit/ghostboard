@@ -8,6 +8,7 @@
  * The protocol header <sys/rpi_gpio.h> is QNX's and is not part of this
  * repository; tools/fetch-third-party.sh downloads it.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "ghostd.h"

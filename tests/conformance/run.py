@@ -11,6 +11,7 @@ Usage:
     tests/conformance/run.py servo lcd    # run tests whose name contains a word
     tests/conformance/run.py --markdown build/conformance.md
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

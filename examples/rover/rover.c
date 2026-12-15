@@ -15,6 +15,7 @@
  * then carry on. The echo is timed with GPIO edge pulses, and the loop runs
  * at a fixed real-time priority.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <errno.h>

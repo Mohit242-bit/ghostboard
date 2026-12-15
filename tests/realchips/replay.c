@@ -8,6 +8,7 @@
  *   r <addr> <count>               read; answers "ACK <hex bytes>" or NACK
  *   text <part> <line>             what a character LCD shows on line 0 or 1
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

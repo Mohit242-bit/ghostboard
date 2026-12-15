@@ -2,6 +2,7 @@
  * Message protocol between the bus drivers (i2c-ghost, spi-ghost) and ghostd.
  * Plain QNX synchronous message passing over a channel found by name.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #ifndef GB_IPC_H

@@ -10,6 +10,7 @@
  * the code you would run on real hardware. Try it with GhostBoard's
  * `chip def=mcp9808` part, or with a real sensor.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <stdint.h>

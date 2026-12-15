@@ -9,6 +9,7 @@
 // matching the selector (default: any element) whose text contains <text> is
 // scrolled into view, and that element's box, with a margin, is saved at 2x.
 //
+// SPDX-FileCopyrightText: 2026 Mohit Rawat
 // SPDX-License-Identifier: Apache-2.0
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

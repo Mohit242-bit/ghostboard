@@ -3,6 +3,7 @@
  * PCF8591 ADC/DAC, HD44780 LCD behind a PCF8574 backpack, SN3218 LED driver.
  * Each model follows the register behaviour in the part's datasheet.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

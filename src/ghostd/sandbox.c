@@ -7,6 +7,7 @@
  * web server starts, it locks away what a hijacked daemon would want, becomes
  * an unprivileged user, and checks that the way back is really closed.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "ghostd.h"

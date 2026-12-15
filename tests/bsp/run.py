@@ -29,6 +29,7 @@ Usage:
     make bsp && tools/ghost up && tools/ghost deploy
     tests/bsp/run.py [--markdown build/bsp.md]
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

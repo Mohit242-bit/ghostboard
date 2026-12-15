@@ -13,6 +13,7 @@ Usage:
 
 Writes docs/demo/recordings/<scene>.json and docs/demo/recordings/index.json.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

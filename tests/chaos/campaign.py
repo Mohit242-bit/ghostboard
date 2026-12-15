@@ -28,6 +28,7 @@ Usage:
 
 The faults are seeded, so a campaign can be repeated exactly.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

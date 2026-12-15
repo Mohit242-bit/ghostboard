@@ -5,6 +5,7 @@
 #   - <sys/rpi_gpio.h>, the GPIO message protocol header (QNX licence)
 #   - the sample applications used as the conformance suite (Apache-2.0)
 #
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -e
 cd "$(dirname "$0")/.."

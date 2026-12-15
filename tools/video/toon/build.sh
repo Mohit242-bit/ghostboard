@@ -10,6 +10,7 @@
 #
 # Output: build/video/ghostboard-film.mp4 (1920x1080, 30 fps, captions drawn in).
 # Needs google-chrome, ffmpeg, node 20 or later, and python3 with numpy, scipy, soundfile.
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"

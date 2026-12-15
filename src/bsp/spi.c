@@ -53,6 +53,7 @@
  * memory and written when the transfer ends, so tracing does not slow the
  * transfer down.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #define GB_SPI_MODEL

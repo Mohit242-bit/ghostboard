@@ -9,6 +9,7 @@
  * interrupt. This header sends those six to src/bsp/bsc.c, GhostBoard's
  * model of the BCM2711's I2C controller, instead of to a chip.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #ifndef GB_BSC_SHIM_H

@@ -1,5 +1,6 @@
 // The film's clock: lays the scenes of scenes.js end to end, timed by the
 // narration, and draws any moment of the film on request (gbRender.at(t)).
+// SPDX-FileCopyrightText: 2026 Mohit Rawat
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 const Q = new URLSearchParams(location.search);

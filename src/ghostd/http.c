@@ -12,6 +12,7 @@
  * It listens inside the QNX target. The host only reaches it through a
  * loopback port forward unless the user chooses otherwise.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "ghostd.h"

@@ -2,6 +2,7 @@
  * Part registry. To add a part: write its gb_part_ops_t in src/parts and list
  * it here. See docs/adding-a-part.md.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

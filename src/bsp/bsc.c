@@ -36,6 +36,7 @@
  * A line with the word `trace` also logs every register access and every
  * event on the wire to stderr, timed from the start of each transfer.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #define GB_BSC_MODEL

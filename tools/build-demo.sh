@@ -2,6 +2,7 @@
 # Build the static replay demo in docs/demo/ (served by GitHub Pages).
 # The page is the bench itself, in replay mode; recordings come from
 # tools/record_session.py.
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -e
 cd "$(dirname "$0")/.."

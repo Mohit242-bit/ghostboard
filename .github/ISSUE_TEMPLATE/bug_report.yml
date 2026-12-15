@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
+# SPDX-License-Identifier: Apache-2.0
+name: Bug report
+description: Something in GhostBoard does not do what the README says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security problem, use private reporting instead: see SECURITY.md. A defect in QNX's own samples or drivers is QNX's to fix.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you saw, and what you expected to see.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: The commands, the board and the program. If you injected a fault, its seed.
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      options:
+        - On Linux, without QNX (make test, make realchips, make fuzz)
+        - On QNX 8.0 in QEMU, with GhostBoard's drivers
+        - On QNX 8.0 in QEMU, with QNX's own Pi 4 drivers (make bsp)
+        - The web bench or phone mode
+        - The MCP server
+        - The codelab or the recorded sessions
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: v1.2, or the output of git rev-parse --short HEAD
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What the program and tools/ghost printed.
+      render: text

@@ -9,6 +9,7 @@
  *
  *   make fuzz            # builds build/host/fuzz_parts and runs it for 60 s
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

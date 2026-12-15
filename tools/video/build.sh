@@ -17,6 +17,7 @@
 #   timeline.txt                      when each segment starts
 #
 # Needs google-chrome, ffmpeg (with libass) and node 20 or later.
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -2,6 +2,7 @@
  * GhostBoard core: pins, parts, timers, transaction log.
  * Portable C, no QNX calls. The caller provides locking.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

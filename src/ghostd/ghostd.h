@@ -1,4 +1,5 @@
 /*
+ * ghostd internals. SPDX-FileCopyrightText: 2026 Mohit Rawat
  * ghostd internals. SPDX-License-Identifier: Apache-2.0
  */
 #ifndef GHOSTD_H

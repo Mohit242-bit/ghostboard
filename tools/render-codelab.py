@@ -9,6 +9,7 @@ Done button is hidden and the close button goes back to the codelabs home.
 "qnx" also loads the codelab scripts from that repository's docs/js/ instead
 of Google's CDN. "preview" keeps the CDN, for this repository's GitHub Pages.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import os, subprocess, sys, tempfile, shutil

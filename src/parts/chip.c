@@ -24,6 +24,7 @@
  * as 0). This matches the common SMBus register-device pattern; devices with
  * command streams (such as the SHT3x or the LCD backpack) need a C model.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

@@ -5,6 +5,7 @@
 //   screen   a real session on a monitor: src (a ?replay=...&render page), from, speed
 //   tag      the corner label; {text} for a real QNX session
 //   sfx(w)   sounds: [[time, name, gain], ...]
+// SPDX-FileCopyrightText: 2026 Mohit Rawat
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 

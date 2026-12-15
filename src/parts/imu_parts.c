@@ -3,6 +3,7 @@
  * and gyro). Both take their pose from the bench: heading, roll, pitch in
  * degrees and angular rates in degrees per second.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

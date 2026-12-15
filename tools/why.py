@@ -11,6 +11,7 @@ the chain comes back to a process already in it.
 
 Used by `tools/ghost why`. `why.py --self-test` checks it without a target.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import re

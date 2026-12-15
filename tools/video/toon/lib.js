@@ -1,5 +1,6 @@
 // Drawing helpers and the cast of the GhostBoard film. Everything is SVG in a
 // 1920x1080 frame, drawn as flat colour with thick navy ink.
+// SPDX-FileCopyrightText: 2026 Mohit Rawat
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 const C = {

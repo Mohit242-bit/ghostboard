@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Mohit Rawat
+# SPDX-License-Identifier: Apache-2.0
+name: New part
+description: Ask for a part model, or offer to write one
+labels: [enhancement]
+body:
+  - type: input
+    id: part
+    attributes:
+      label: Part
+      placeholder: Bosch BME280, I2C at 0x76
+    validations:
+      required: true
+  - type: input
+    id: datasheet
+    attributes:
+      label: Datasheet
+      description: A link to the manufacturer's datasheet.
+    validations:
+      required: true
+  - type: dropdown
+    id: bus
+    attributes:
+      label: Bus
+      options: [I2C, SPI, GPIO, other]
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What it is for
+      description: Which QNX sample or program uses it, and which of its failures are worth testing.
+  - type: checkboxes
+    id: offer
+    attributes:
+      label: Writing it
+      options:
+        - label: I would like to write it myself (CONTRIBUTING.md says how; a chip file needs no C)

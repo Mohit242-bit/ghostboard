@@ -9,6 +9,7 @@
  * one lets a person watch each step on the bench. Built twice: against the library as
  * QNX wrote it, and with docs/upstream/in-development/0006 applied.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <motor_kit/motor_kit.h>

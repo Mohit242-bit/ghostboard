@@ -1,0 +1,56 @@
+# Licence and copyright of every file, in the form of the REUSE
+# specification (https://reuse.software). Source files say it in their own
+# header; this file covers the rest: images, recordings, board files, chip
+# files, patches and fonts. CI checks it with the REUSE tool.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Mohit Rawat"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Fixes to QNX's code. Each patch holds lines of the file it changes, which
+# is QNX's, under the same licence.
+[[annotations]]
+path = "src/bsp/fixes.patch"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2026 Mohit Rawat", "2020, 2025 QNX Software Systems"]
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "src/bsp/spi-fixes.patch"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2026 Mohit Rawat", "2022 BlackBerry Limited"]
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "docs/upstream/**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2026 Mohit Rawat", "2024-2026 BlackBerry Limited"]
+SPDX-License-Identifier = "Apache-2.0"
+
+# The film's fonts, with their licence texts.
+[[annotations]]
+path = ["tools/video/toon/fonts/Anton-Regular.ttf", "tools/video/toon/fonts/OFL-Anton.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["tools/video/toon/fonts/DMSans.ttf", "tools/video/toon/fonts/OFL-DMSans.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["tools/video/toon/fonts/Fraunces.ttf", "tools/video/toon/fonts/Fraunces-Italic.ttf", "tools/video/toon/fonts/OFL-Fraunces.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["tools/video/toon/fonts/JetBrainsMono.ttf", "tools/video/toon/fonts/OFL-JetBrainsMono.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)"
+SPDX-License-Identifier = "OFL-1.1"

@@ -14,6 +14,7 @@ to phonemes with espeak-ng, through the kokoro-onnx package. The model files
 are looked for in ~/.cache/ghostboard-tts (model.onnx and <voice>.bin), or
 GB_TTS.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

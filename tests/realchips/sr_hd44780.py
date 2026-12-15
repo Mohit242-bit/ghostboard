@@ -5,6 +5,7 @@ falling edge of E, which is when the controller latches them.
 
 Standard library only.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import re

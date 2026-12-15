@@ -14,6 +14,7 @@
  *                          moves its transfers by DMA; then CE0 at 2 MHz;
  *                          then a 64-byte transfer to CE1
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <stdio.h>

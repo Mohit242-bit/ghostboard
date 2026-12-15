@@ -25,6 +25,7 @@ run into the next one.
 With GB_SUBS_FILL=1, a block with no recording yet is still captioned, in
 orange and timed from the script, so a preview shows the lines left to record.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import os

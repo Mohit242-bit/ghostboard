@@ -17,6 +17,7 @@ climate.temp, rover.collisions, ...
 
     tests/conformance/scenario.py scenarios/*.scn      # exit status 1 if any fails
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import operator

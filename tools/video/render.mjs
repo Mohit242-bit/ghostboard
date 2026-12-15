@@ -12,6 +12,7 @@
 // page's time runs that much faster (frame i shows start + i / fps * speed).
 // Output: 1920x1080, H.264, no audio.
 //
+// SPDX-FileCopyrightText: 2026 Mohit Rawat
 // SPDX-License-Identifier: Apache-2.0
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

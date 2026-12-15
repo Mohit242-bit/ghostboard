@@ -4,6 +4,7 @@
  *
  * Expected values come from the parts' datasheets, not from the models.
  *
+ * SPDX-FileCopyrightText: 2026 Mohit Rawat
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "gb.h"

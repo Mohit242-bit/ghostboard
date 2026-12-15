@@ -12,6 +12,7 @@ Register it with an MCP client, for example Claude Code, with the
 uses only the Python standard library. It talks only to the local target
 (tools/ghost: SSH and HTTP on 127.0.0.1) and offers no general shell.
 
+SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
 """
 import json

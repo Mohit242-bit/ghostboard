@@ -16,9 +16,9 @@
 </tr>
 </table>
 
-| **31 / 31** | **19 / 19** | **17** | **8 + 3** | **7 / 7** |
-|:-:|:-:|:-:|:-:|:-:|
-| QNX hardware samples run unmodified | of them also through QNX's own Pi 4 I2C and SPI drivers, 16 byte for byte the same on the wire as through GhostBoard's | defects found in QNX's sample code and Pi 4 drivers, each with a fix | pull requests and issues sent to QNX | recordings of physical chips reproduced |
+| **31 / 31** | **19 / 19** | **17** | **8 + 3** | **7 / 7** | **17 / 18** |
+|:-:|:-:|:-:|:-:|:-:|:-:|
+| QNX hardware samples run unmodified | of them also through QNX's own Pi 4 I2C and SPI drivers, 16 byte for byte the same on the wire as through GhostBoard's | defects found in QNX's sample code and Pi 4 drivers, each with a fix | pull requests and issues sent to QNX | recordings of physical chips reproduced | bugs planted in QNX's samples caught by GhostBoard's checks |
 
 **[Film](https://youtu.be/Gm_jJzPqmbQ)** · **[Recorded QNX sessions, in your browser](https://mohit242-bit.github.io/ghostboard/demo/)** · **[Codelab](https://mohit242-bit.github.io/ghostboard/codelab/)** ([sent to QNX](https://github.com/qnx/codelabs/pull/121)) · [Devpost](https://devpost.com/software/ghostboard-t1cngj)
 
@@ -106,14 +106,14 @@ All 17, how each was found, and each fix: [below](#all-17-defects).
 
 | Criterion | Where to look |
 |---|---|
-| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0, [the same bytes on the wire](#the-same-bytes-on-the-wire-as-qnxs-own-drivers) through GhostBoard's drivers as through QNX's, and [gcov's count](#what-the-tests-run-of-qnxs-drivers) of the lines the tests run in QNX's two drivers |
+| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0, [the same bytes on the wire](#the-same-bytes-on-the-wire-as-qnxs-own-drivers) through GhostBoard's drivers as through QNX's, [17 of 18 bugs planted in QNX's samples caught](#would-it-catch-a-broken-sample), and [gcov's count](#what-the-tests-run-of-qnxs-drivers) of the lines the tests run in QNX's two drivers |
 | Design | One command for the whole bench ([`tools/ghost`](tools/ghost)), a web bench served from QNX, a phone as the sensors, hardware tests as text files ([`scenarios/`](scenarios)), new I2C chips with no C code ([`chips/`](chips)), a [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) and [recorded sessions](https://mohit242-bit.github.io/ghostboard/demo/) that need nothing installed |
 | Potential impact | Failure paths tested before the boards exist, on the code QNX publishes: [17 defects](#all-17-defects) found in its samples and Pi 4 drivers, 8 pull requests and 3 issues sent, and the PCA9685 sample's author asked for the fixes as a pull request. Every step is [dated and public](#timeline). It works because on QNX a driver is a process: virtual hardware needs no change to the kernel |
 | Innovation & AI creativity | QNX's own BSP drivers on virtual silicon that can hold their thread at the moment that matters, or stretch the clock past its timeout. A coding agent can run the bench through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py): start samples, set inputs, inject faults, read the bus |
 
 ## Can a virtual board be trusted?
 
-<img src="docs/media/trust.png" alt="Three checks against things GhostBoard does not control. Against QNX's own drivers: 16 of 16 samples put byte-for-byte the same transfers on the wire through GhostBoard's drivers and through QNX's Pi 4 drivers, 7,887 transfers compared. Against real chips: 7 of 7 recordings of physical BH1750, SHT31 and HD44780 chips replay byte for byte. Against planted bugs: 6 of 7 bugs planted in GhostBoard's drivers were caught; the other is in a function QNX's I2C framework did not call">
+<img src="docs/media/trust.png" alt="Three checks against things GhostBoard does not control. Against QNX's own drivers: 16 of 16 samples put byte-for-byte the same transfers on the wire through GhostBoard's drivers and through QNX's Pi 4 drivers, 7,887 transfers compared. Against real chips: 7 of 7 recordings of physical BH1750, SHT31 and HD44780 chips replay byte for byte. Against planted bugs: 17 of 18 bugs planted in 17 of QNX's samples were caught, and 6 of 7 planted in GhostBoard's own drivers">
 
 The part models follow the datasheets. `make realchips` checks them against logic-analyzer recordings of physical chips from the [sigrok project's public collection](https://github.com/sigrokproject/sigrok-dumps) (public domain, downloaded at a pinned commit and checked by SHA-256), with no QNX needed.
 
@@ -137,6 +137,12 @@ GhostBoard's own I2C and SPI drivers hand each transfer to the parts in one mess
 The clock rate is left out: GhostBoard's driver does not model one, and QNX's SPI driver sets the wrong one (**Q**). [Every sample](docs/bsp-diff.md).
 
 Would the comparison see a driver that gets a transfer wrong? [`tests/bsp/plant.py`](tests/bsp/plant.py) plants 7 bugs a driver writer could make in GhostBoard's drivers, one at a time: a write that loses its last byte, a read one byte short, an address in 8-bit form, every transfer to chip select 0. **6 of 7 are caught**: 5 by the comparison with QNX's drivers, and the one that changes only what reaches the program, not the wire, by that sample's own check. The other is in `ghost_xfer()`, which QNX's I2C framework did not call: `<hw/i2c.h>` describes `xfer()` for controllers that report `I2C_CAPS_FORCE_STOP`, which GhostBoard's driver does not, so a write-then-read reaches it as a send and a receive. [Each bug](docs/bsp-diff.md#bugs-planted-in-ghostboards-drivers).
+
+### Would it catch a broken sample?
+
+<img src="docs/media/planted-sample-bugs.png" alt="18 bugs planted one at a time in 17 of QNX's samples, each built with qcc and run on QNX 8.0: GhostBoard's conformance checks caught 17. The one missed puts the ultrasonic sensor's readings 0.9 percent short, inside the check's 3 cm tolerance.">
+
+A test bench is worth something only if a wrong program fails on it. [`tests/conformance/plant.py`](tests/conformance/plant.py) plants 18 bugs a person writing these samples could make, one at a time, in 17 of QNX's samples: a part on the wrong pin, two wires swapped, a datasheet factor left out, another sensor's formula, a register at the wrong address. Each sample is built with its bug as [`tools/build-samples.sh`](tools/build-samples.sh) builds it, run on QNX 8.0 in place of the real one, and checked by its conformance test. **17 of 18 are caught.** The one that is not puts the ultrasonic sensor's readings 0.9 % short (the speed of sound at 15 °C, not 20 °C): at 50 and 120 cm that is 0.4 and 1.1 cm, inside the check's 3 cm. [Each bug](docs/planted-sample-bugs.md).
 
 ## Break it on purpose
 
@@ -232,6 +238,7 @@ Every step is public and dated: commits in this repository, and pull requests an
 | QNX's own Pi 4 I2C and SPI drivers run on GhostBoard, and defects O, P and Q are real | `make bsp && tools/ghost deploy && tests/bsp/run.py` | `12 of 12 official I2C sample programs pass through QNX's own Raspberry Pi 4 I2C driver; 6 of 6 fault checks behave as expected` and `7 of 7 official SPI sample programs pass through QNX's own Raspberry Pi 4 SPI driver; 5 of 5 clock checks behave as expected` |
 | GhostBoard's drivers put the same bytes on the wire as QNX's Pi 4 drivers | `tests/bsp/diff.py` | `16 of 16 samples put byte-for-byte the same transfers on the wire through both drivers; 3 of 3 samples that draw from the clock or random numbers, the same devices and sizes` |
 | The comparison would catch a driver that gets a transfer wrong | `tests/bsp/plant.py` | `6 of 7 bugs planted in GhostBoard's drivers were caught.` |
+| GhostBoard's checks catch a broken sample | `make samples && tools/ghost deploy && tests/conformance/plant.py` | `17 of 18 bugs planted in QNX's samples were caught by GhostBoard's conformance checks.` |
 | How much of QNX's two drivers the tests run | `make bsp bsp-cov && tests/bsp/cov.py` | each driver's lines of code, and how many ran on a healthy board and with faults, as in [the recorded run](docs/bsp-coverage.md) |
 | The QNX calls are where this page says | `grep -n -e resmgr_attach -e MsgDeliverEvent -e "MsgSend(" -e procmgr_ability src/*/*.c` | the files in [QNX parts used](#qnx-parts-used) |
 

@@ -10,6 +10,7 @@ All notable changes to GhostBoard are in this file. The format follows [Keep a C
 - `tests/conformance/scenario.py --junit FILE` writes a JUnit report, one test case a scenario, so a CI system can show each hardware test and its failure.
 - [`tests/bsp/diff.py`](tests/bsp/diff.py): each of QNX's 19 I2C and SPI samples runs once through GhostBoard's own drivers and once through QNX's Pi 4 drivers on the controller models, and every transfer on the wire is compared ([`docs/bsp-diff.md`](docs/bsp-diff.md)).
 - [`tests/bsp/plant.py`](tests/bsp/plant.py): bugs a driver writer could make, planted one at a time in GhostBoard's drivers, to show the comparison would catch a driver that gets a transfer wrong: 6 of 7 caught.
+- [`tests/conformance/plant.py`](tests/conformance/plant.py): 18 bugs a sample writer could make, planted one at a time in 17 of QNX's samples, each built and run on QNX against its conformance check: 17 caught ([`docs/planted-sample-bugs.md`](docs/planted-sample-bugs.md)).
 - A conformance check of priority inheritance: the `i2c-ghost` thread that idles at priority 30 runs at 42 while it serves a sample started at priority 42.
 
 ### Changed

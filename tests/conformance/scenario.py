@@ -16,6 +16,7 @@ Part state keys are the ones shown in the bench (GET /api/state): led1.on,
 climate.temp, rover.collisions, ...
 
     tests/conformance/scenario.py scenarios/*.scn      # exit status 1 if any fails
+    tests/conformance/scenario.py --junit results.xml scenarios/*.scn   # and a JUnit report for CI
 
 SPDX-FileCopyrightText: 2026 Mohit Rawat
 SPDX-License-Identifier: Apache-2.0
@@ -25,6 +26,7 @@ import os
 import re
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run as H  # the conformance harness: Sample, ghost(), part(), setv()
@@ -88,21 +90,47 @@ def run_scenario(path):
             sample.stop()
 
 
+def junit_report(path, results):
+    """Write the results as JUnit XML, which CI systems read: one test case a scenario."""
+    suite = ET.Element("testsuite", name="ghostboard-scenarios", tests=str(len(results)),
+                       failures=str(sum(not ok for _, ok, _, _ in results)),
+                       time="%.1f" % sum(t for _, _, _, t in results))
+    for f, ok, msg, t in results:
+        case = ET.SubElement(suite, "testcase", classname="scenarios", name=os.path.basename(f), time="%.1f" % t)
+        if not ok:
+            ET.SubElement(case, "failure", message=msg).text = msg
+    root = ET.Element("testsuites")
+    root.append(suite)
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
 def main():
-    files = sys.argv[1:]
-    if not files:
+    args = sys.argv[1:]
+    junit = None
+    if "--junit" in args:
+        i = args.index("--junit")
+        if i + 1 >= len(args):
+            print("--junit needs a file name")
+            return 2
+        junit = args[i + 1]
+        del args[i:i + 2]
+    if not args:
         print(__doc__)
         return 2
-    bad = 0
-    for f in files:
+    results = []
+    for f in args:
+        t0 = time.time()
         ok, msg = run_scenario(f)
+        results.append((f, ok, msg, time.time() - t0))
         print("%-4s %-34s %s" % ("PASS" if ok else "FAIL", os.path.basename(f), msg))
-        bad += not ok
     try:
         H.ghost("stop")
     except Exception:
         pass
-    return 1 if bad else 0
+    if junit:
+        junit_report(junit, results)
+        print("JUnit report: %s" % junit)
+    return 1 if any(not ok for _, ok, _, _ in results) else 0
 
 
 if __name__ == "__main__":

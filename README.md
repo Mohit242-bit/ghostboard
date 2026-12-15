@@ -34,7 +34,7 @@ On QNX a driver is an ordinary process that answers messages on a pathname. A pr
 
 ## QNX's own Pi 4 drivers, on virtual silicon
 
-GhostBoard models the BCM2711's I2C controller (BSC1) and SPI controller (SPI0) register by register, from Broadcom's datasheet. The drivers in QNX's [Raspberry Pi 4 board support package](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4) run on them unchanged, so their state machines, interrupt threads, DMA, timeouts and error handling run as on a Pi. Only their register accesses, mappings and interrupt waits reach the models, through a header included before each of their files. QNX's source is fetched at a pinned commit and checked by SHA-256 ([`tools/fetch-bsp.sh`](tools/fetch-bsp.sh)); none of it is stored here.
+Swapping the driver behind a device path runs QNX's samples, but skips the code a Pi's own drivers run: their interrupt threads, FIFOs, DMA, timeouts and error handling. So GhostBoard also models the BCM2711's I2C controller (BSC1) and SPI controller (SPI0) register by register, from Broadcom's datasheet, and the drivers of QNX's [Raspberry Pi 4 board support package](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4) run on them unchanged. Only their register accesses, mappings and interrupt waits reach the models, through a header included before each of their files. QNX's source is fetched at a pinned commit and checked by SHA-256 ([`tools/fetch-bsp.sh`](tools/fetch-bsp.sh)); none of it is stored here.
 
 | | BSC1, the I2C controller: [`src/bsp/bsc.c`](src/bsp/bsc.c) | SPI0, the SPI controller: [`src/bsp/spi.c`](src/bsp/spi.c) |
 |---|---|---|
@@ -122,7 +122,7 @@ Each program ran on a healthy virtual board; then GhostBoard injected one fault,
 - Break a part (unplug, noise, a flipped bit, a frozen reading): `tools/ghost fault <part> <fault>`
 - Kill a driver and let SLM restart it: `tools/ghost crash i2c-ghost`. Hang one and find who waits on it: `tools/ghost freeze ghostd`, then `tools/ghost why <program>`
 - Break the controller under QNX's own drivers: `make bsp`, `GHOST_I2C=bsp GHOST_SPI=bsp tools/ghost start <board>`, then `tools/ghost bsc clkt` or `tools/ghost bsc preempt <us>`
-- Write a hardware test as a text file ([`scenarios/`](scenarios)), or add a register-based I2C chip with no C code ([`chips/mcp9808.chip`](chips/mcp9808.chip))
+- Write a hardware test as a text file ([`scenarios/`](scenarios)) and get a JUnit report for CI (`tests/conformance/scenario.py --junit results.xml scenarios/*.scn`), or add a register-based I2C chip with no C code ([`chips/mcp9808.chip`](chips/mcp9808.chip))
 - Use an Android phone as the sensors (`adb reverse tcp:8080 tcp:8080`, then `http://localhost:8080/?phone`), or let a coding agent drive the board through MCP ([`tools/ghost_mcp.py`](tools/ghost_mcp.py))
 
 ## Who it is for
@@ -261,6 +261,15 @@ A PCA9685 servo controller ([pull request #1](https://github.com/qnx/Raspberry-P
 **N. Steps backwards past the start use the wrong coils.** `update_coils()` divides with C's `/`, which rounds toward zero, where Adafruit's Python `//` rounds down, so backward steps energize the mirror-image coils: 8 half steps back lurched forwards 4 times. QNX's own stepper program never goes below its start, so it is not affected.
 
 **What happened at QNX.** I sent H to L as a [review of pull request #1](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/1#issuecomment-7595024214), and M and N as [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9). The PCA9685 sample's author answered the review (*"Thanks for the review"*) and asked for the fixes as a separate pull request: [#11](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/11). The motor library merged later that day ([#10](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/10)) contains `abs(throttle)`, the change issue #9 proposed; the pull request does not mention the issue, so I claim only that M is fixed. N is still in the merged code, and [#12](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/pull/12) fixes it. The patches as first sent, against the code before the merge, are in [`upstream/in-development/`](docs/upstream/in-development).
+
+#### Not yet confirmed on hardware, so not counted in the 17
+
+These come from the models and the sources alone, and need a physical board to confirm.
+
+- `imu-icm20948` prints rates about twice too large: it selects ±2 g and ±250 dps, then divides by the constants for ±4 g and ±500 dps (a true 10 dps prints as 19.06).
+- `rotary-encoder` counts correctly only because real contacts bounce. With clean signals, repeated counter-clockwise steps stop counting after the first.
+- `lcd-1602` briefly drives the port to zero on every write. A real HD44780 still works because of its hold time.
+- `servo` moves in 1.76 degree steps, so 10 degree requests land on 10, 18, 29, 39.
 
 </details>
 

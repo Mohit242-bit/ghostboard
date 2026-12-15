@@ -18,7 +18,7 @@
 
 | **31 / 31** | **19 / 19** | **17** | **8 + 3** | **7 / 7** |
 |:-:|:-:|:-:|:-:|:-:|
-| QNX hardware samples run unmodified | of them also through QNX's own Pi 4 I2C and SPI drivers | defects found in QNX's sample code and Pi 4 drivers, each with a fix | pull requests and issues sent to QNX | recordings of physical chips reproduced |
+| QNX hardware samples run unmodified | of them also through QNX's own Pi 4 I2C and SPI drivers, 16 byte for byte the same on the wire as through GhostBoard's | defects found in QNX's sample code and Pi 4 drivers, each with a fix | pull requests and issues sent to QNX | recordings of physical chips reproduced |
 
 **[Film](https://youtu.be/Gm_jJzPqmbQ)** · **[Recorded QNX sessions, in your browser](https://mohit242-bit.github.io/ghostboard/demo/)** · **[Codelab](https://mohit242-bit.github.io/ghostboard/codelab/)** ([sent to QNX](https://github.com/qnx/codelabs/pull/121)) · [Devpost](https://devpost.com/software/ghostboard-t1cngj)
 
@@ -106,12 +106,14 @@ All 17, how each was found, and each fix: [below](#all-17-defects).
 
 | Criterion | Where to look |
 |---|---|
-| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0, and [gcov's count](#what-the-tests-run-of-qnxs-drivers) of the lines the tests run in QNX's two drivers |
+| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0, [the same bytes on the wire](#the-same-bytes-on-the-wire-as-qnxs-own-drivers) through GhostBoard's drivers as through QNX's, and [gcov's count](#what-the-tests-run-of-qnxs-drivers) of the lines the tests run in QNX's two drivers |
 | Design | One command for the whole bench ([`tools/ghost`](tools/ghost)), a web bench served from QNX, a phone as the sensors, hardware tests as text files ([`scenarios/`](scenarios)), new I2C chips with no C code ([`chips/`](chips)), a [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) and [recorded sessions](https://mohit242-bit.github.io/ghostboard/demo/) that need nothing installed |
 | Potential impact | Failure paths tested before the boards exist, on the code QNX publishes: [17 defects](#all-17-defects) found in its samples and Pi 4 drivers, 8 pull requests and 3 issues sent, and the PCA9685 sample's author asked for the fixes as a pull request. Every step is [dated and public](#timeline). It works because on QNX a driver is a process: virtual hardware needs no change to the kernel |
 | Innovation & AI creativity | QNX's own BSP drivers on virtual silicon that can hold their thread at the moment that matters, or stretch the clock past its timeout. A coding agent can run the bench through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py): start samples, set inputs, inject faults, read the bus |
 
 ## Can a virtual board be trusted?
+
+<img src="docs/media/trust.png" alt="Three checks against things GhostBoard does not control. Against QNX's own drivers: 16 of 16 samples put byte-for-byte the same transfers on the wire through GhostBoard's drivers and through QNX's Pi 4 drivers, 7,887 transfers compared. Against real chips: 7 of 7 recordings of physical BH1750, SHT31 and HD44780 chips replay byte for byte. Against planted bugs: 6 of 7 bugs planted in GhostBoard's drivers were caught; the other is in a function QNX's I2C framework did not call">
 
 The part models follow the datasheets. `make realchips` checks them against logic-analyzer recordings of physical chips from the [sigrok project's public collection](https://github.com/sigrokproject/sigrok-dumps) (public domain, downloaded at a pinned commit and checked by SHA-256), with no QNX needed.
 
@@ -122,6 +124,19 @@ The part models follow the datasheets. `make realchips` checks them against logi
 | HD44780 character display, four recordings of an Arduino driving it | the text left on the screen, through the `lcd1602` model's PCF8574, as the notes say | 4 of 4 |
 
 The first run found a bug in GhostBoard's own BH1750 model, which ignored its measurement-time register. The model now follows the datasheet there, and a host test checks it.
+
+### The same bytes on the wire as QNX's own drivers
+
+GhostBoard's own I2C and SPI drivers hand each transfer to the parts in one message. QNX's Pi 4 drivers move it register by register through the controller models. If GhostBoard's drivers stand in faithfully for the Pi's, a sample puts the same bytes on the wire through either one. [`tests/bsp/diff.py`](tests/bsp/diff.py) runs each of QNX's 19 I2C and SPI samples twice on the same board, once through each driver, and compares every transfer the parts saw. A transfer too long to log in full, such as an LED strip's 8,244-byte frame, is compared by a checksum of every byte.
+
+| QNX's samples | Transfers compared | Result |
+|---|---|---|
+| 16 whose bytes come only from the program and the parts | 7,887 | **16 of 16 byte for byte the same**, from the BH1750's first command to 108 full frames of the WS281x rainbow |
+| 3 that draw from the clock or random numbers: the joystick game and two LED-strip demos | 312 | the same devices and sizes; their bytes change from run to run whichever driver carries them |
+
+The clock rate is left out: GhostBoard's driver does not model one, and QNX's SPI driver sets the wrong one (**Q**). [Every sample](docs/bsp-diff.md).
+
+Would the comparison see a driver that gets a transfer wrong? [`tests/bsp/plant.py`](tests/bsp/plant.py) plants 7 bugs a driver writer could make in GhostBoard's drivers, one at a time: a write that loses its last byte, a read one byte short, an address in 8-bit form, every transfer to chip select 0. **6 of 7 are caught**: 5 by the comparison with QNX's drivers, and the one that changes only what reaches the program, not the wire, by that sample's own check. The other is in `ghost_xfer()`, which QNX's I2C framework did not call: `<hw/i2c.h>` describes `xfer()` for controllers that report `I2C_CAPS_FORCE_STOP`, which GhostBoard's driver does not, so a write-then-read reaches it as a send and a receive. [Each bug](docs/bsp-diff.md#bugs-planted-in-ghostboards-drivers).
 
 ## Break it on purpose
 
@@ -199,6 +214,7 @@ Every step is public and dated: commits in this repository, and pull requests an
 | Real-time priority: `start_timer_thread()` fires echo pulses and encoder steps at `SCHED_FIFO` priority 20 | [`src/ghostd/main.c`](src/ghostd/main.c) |
 | System Launch and Monitor restarts a driver that dies | [`tools/ghost`](tools/ghost) (`slm_config`) |
 | Least privilege: `gbd_drop_root()` locks abilities with `procmgr_ability()`, then drops root | [`src/ghostd/sandbox.c`](src/ghostd/sandbox.c) |
+| Priority inheritance through message passing: the `i2c-ghost` thread that idles at priority 30 runs at 42 while it serves a sample started at priority 42, as `pidin` shows | [`tests/conformance/run.py`](tests/conformance/run.py) (`t_priority`) |
 | `pidin` chains of blocked processes, followed to the one that is stuck | [`tools/why.py`](tools/why.py) |
 | QNX's Pi 4 I2C driver, unchanged: its `InterruptAttachThread()` / `InterruptWait()` interrupt thread runs against the controller model | [`src/bsp/bsc.c`](src/bsp/bsc.c), [`tools/fetch-bsp.sh`](tools/fetch-bsp.sh) |
 | QNX's Pi 4 SPI driver, unchanged: `InterruptAttachEvent()` with the bus's semaphore event, `InterruptUnmask()` for a level-triggered line, and its DMA path through `get_dmafuncs()` of `<hw/dma.h>` | [`src/bsp/spi.c`](src/bsp/spi.c), [`src/bsp/spi_shim.h`](src/bsp/spi_shim.h) |
@@ -214,6 +230,8 @@ Every step is public and dated: commits in this repository, and pull requests an
 | QNX's samples run unmodified | `tests/conformance/run.py` | `31 of 31 official sample programs pass` |
 | Defect C is real, and the fix works | `tests/chaos/campaign.py sht3x` | `silent corruption` under `bitflip` for QNX's sample; `detected` with the fix |
 | QNX's own Pi 4 I2C and SPI drivers run on GhostBoard, and defects O, P and Q are real | `make bsp && tools/ghost deploy && tests/bsp/run.py` | `12 of 12 official I2C sample programs pass through QNX's own Raspberry Pi 4 I2C driver; 6 of 6 fault checks behave as expected` and `7 of 7 official SPI sample programs pass through QNX's own Raspberry Pi 4 SPI driver; 5 of 5 clock checks behave as expected` |
+| GhostBoard's drivers put the same bytes on the wire as QNX's Pi 4 drivers | `tests/bsp/diff.py` | `16 of 16 samples put byte-for-byte the same transfers on the wire through both drivers; 3 of 3 samples that draw from the clock or random numbers, the same devices and sizes` |
+| The comparison would catch a driver that gets a transfer wrong | `tests/bsp/plant.py` | `6 of 7 bugs planted in GhostBoard's drivers were caught.` |
 | How much of QNX's two drivers the tests run | `make bsp bsp-cov && tests/bsp/cov.py` | each driver's lines of code, and how many ran on a healthy board and with faults, as in [the recorded run](docs/bsp-coverage.md) |
 | The QNX calls are where this page says | `grep -n -e resmgr_attach -e MsgDeliverEvent -e "MsgSend(" -e procmgr_ability src/*/*.c` | the files in [QNX parts used](#qnx-parts-used) |
 
@@ -326,7 +344,7 @@ Outcomes: *tolerated* (only correct values), *detected* (reported the failure, p
 
 ### Every result
 
-Run on 2026-12-12 from a fresh clone of this repository. Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, built unmodified.
+Run on 2026-12-15. Target: QNX 8.0, QEMU x86_64. Samples: `github.com/qnx/Raspberry-Pi-Hardware-Component-Samples` at `4d3db29`, built unmodified.
 
 **31 of 31 official sample programs pass** (25 of 25 sample projects). These are the C programs; the repository's Python samples are not run, and Trilobot, which maps GPIO registers directly, is not among them. Each one is a pass or fail test of what the program printed and of what the virtual parts did.
 
@@ -338,7 +356,7 @@ Run on 2026-12-12 from a fresh clone of this repository. Target: QNX 8.0, QEMU x
 | `led-rgb` | led-rgb-4-wire | pass | RGB LED cycles red, green, blue, yellow, white |
 | `pir-sensor` | pir-sensor | pass | PIR input read by polling; LED follows motion |
 | `7-segment-display` | 7-segment-display | pass | segments decode to the digits 0, 1, 2, 3 in order |
-| `4-digit-7-segment` | 4-digit-7-segment-display | pass | multiplexed digits read back as a rising 4-digit counter (0010 then 0022) |
+| `4-digit-7-segment` | 4-digit-7-segment-display | pass | multiplexed digits read back as a rising 4-digit counter (0010 then 0023) |
 | `keypad-numeric` | keypad-numeric | pass | matrix scan finds the keys 5, * and A |
 | `rotary-encoder` | rotary-encoder | pass | quadrature edges count 3 steps clockwise then 2 back; switch press detected |
 | `ultrasonic` | hc-sr04_ultrasonic_sensor | pass | echo pulse timing: distances set to 50 cm and 120 cm read back within 3 cm (median of five readings) |
@@ -357,18 +375,19 @@ Run on 2026-12-12 from a fresh clone of this repository. Target: QNX 8.0, QEMU x
 | `mcp3008-joystick` | mcp-3008-joystick | pass | 10-bit ADC returns 512/512 centred, then 1000/20 |
 | `joystick-matrix-game` | joystick-matrix-game | pass | two SPI devices on one bus: the stick moves the picture on the matrix |
 | `ws281x-rainbow` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (9 colours seen on the first 32 LEDs) |
-| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (204 colours seen on the first 32 LEDs) |
-| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (215 colours seen on the first 32 LEDs) |
-| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (254 colours seen on the first 32 LEDs) |
+| `fastled-rgb-set` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (210 colours seen on the first 32 LEDs) |
+| `fastled-color-temp` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (210 colours seen on the first 32 LEDs) |
+| `fastled-demo-reel` | led-strip-matrix | pass | WS281x frames decode from the SPI bit stream (253 colours seen on the first 32 LEDs) |
 | `pca9685-servo-controller` | pca9685-servo-controller | pass | 50 Hz PWM; servo 0 turns to 89 degrees (305 counts, 1.49 ms), servo 1 to 135 degrees (410 counts, 2.00 ms) |
 | `adafruit-dc-motor-test` | adafruit-dc-stepper-hat | pass | motor 3 runs forwards at 25 to 39 % and backwards at 75 to 60 %, as the sample asks |
 | `adafruit-stepper-test` | adafruit-dc-stepper-hat | pass | stepper port 1 turns 200 full steps (one revolution) forwards and back to the start, no stall |
 | `fault-unplug` | (GhostBoard feature) | pass | unplugging the sensor makes the bus NACK and the sample report the failure |
-| `rover` | (GhostBoard feature) | pass | drove 1.6 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
+| `rover` | (GhostBoard feature) | pass | drove 1.7 m avoiding walls with sonar and compass; stops when the sonar is unplugged, resumes after |
 | `chip-mcp9808` | (GhostBoard feature) | pass | chip file mcp9808.chip: datasheet decoding gives 25, -12.5 and 100.0625 C exactly |
 | `crash-recovery` | (GhostBoard feature) | pass | killed i2c-ghost, then ghostd: SLM restarted each, the program recovered both times (30, 31.5, 42.5 C) |
 | `freeze` | (GhostBoard feature) | pass | froze ghostd: the sample waited REPLY blocked on i2c-ghost, and i2c-ghost on ghostd (pidin), and ghost why followed that chain to the stopped ghostd; thawed, it went on and read 31.50 C |
 | `least-privilege` | (GhostBoard feature) | pass | ghostd runs as uid and gid 1100 with root's abilities locked (pidin, and its own check), and still serves I2C and the bench |
+| `priority-inheritance` | (GhostBoard feature) | pass | idle, i2c-ghost's thread is at priority 30; serving a sample started at priority 42, it runs at 42 (pidin, with ghostd frozen mid-call), then the sample reads 31.50 C |
 | `relay-fixed` | (GhostBoard feature) | pass | with patch 0004 the magnet is on only while the button is held: off after 400, 40 and 15 ms presses |
 | `pca9685-findings` | (GhostBoard feature) | pass | H: without -f, auto-increment is off and channel 0 stays off; I: -a 0x40 writes to address 0x00; J: -f 20 runs at 124.6 Hz; K: the soft reset is a write of 0 to LED0_ON_L; L: all 16 channels end with ON = OFF. With patch 0005 (pull request to QNX) all five are gone |
 | `motor-kit-findings` | (GhostBoard feature) | pass | M: throttle 100, -100, -75, -10 drove at [100, 0, -25, -90] % on the development branch, [100, -100, -75, -10] as QNX merged it; N: 8 half steps back lurch forward 4 times and stall 1 time(s), 4 double steps back end at -2.5 steps instead of -3.5 (patched: clean, -3.5) |

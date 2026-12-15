@@ -75,12 +75,13 @@ class Sample:
     buffer until the program exits.
     """
 
-    def __init__(self, name, args=""):
+    def __init__(self, name, args="", prio=None):
         self.name = name
         self.buf = []
         ghost("sh", "mkdir -p %s && rm -f %s/*.dat" % (RUN_DIR, RUN_DIR))
+        on = "on -p %d " % prio if prio else ""
         self.proc = subprocess.Popen(
-            [GHOST, "tty", "cd %s && exec /data/ghostboard/samples/%s %s" % (RUN_DIR, name, args)],
+            [GHOST, "tty", "cd %s && exec %s/data/ghostboard/samples/%s %s" % (RUN_DIR, on, name, args)],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -568,6 +569,46 @@ def t_freeze():
             "and ghost why followed that chain to the stopped ghostd; thawed, it went on and read 31.50 C")
 
 
+def prio_threads():
+    """pidin, one dict per thread: pid, name, priority, state, and the pid it is blocked on (or "")."""
+    rows = []
+    for line in ghost("sh", 'pidin -F "%a %b %N %p %J %B"').splitlines():
+        f = line.split()
+        if len(f) >= 5 and f[0].isdigit() and re.match(r"\d+", f[3]):
+            rows.append({"pid": f[0], "name": f[2], "prio": int(re.match(r"\d+", f[3]).group()),
+                         "state": f[4], "on": f[5] if len(f) > 5 else ""})
+    return rows
+
+
+def t_priority():
+    """Priority inheritance: the I2C driver serves a program at the program's own priority."""
+    idle = sorted({r["prio"] for r in prio_threads() if r["name"].endswith("i2c-ghost")})
+    expect(idle and 42 not in idle, "i2c-ghost is at priority %s before any program uses it" % idle)
+    s = Sample("temp-humidity-sht3x", prio=42)
+    try:
+        out_has(s, r"Temp: 24\.50")
+        ghost("freeze", "ghostd")
+        try:
+            time.sleep(1.0)
+            rows = prio_threads()
+            ghostd = {r["pid"] for r in rows if r["name"].endswith("ghostd")}
+            sample = [r for r in rows if "sht3x" in r["name"]]
+            serving = [r for r in rows if r["name"].endswith("i2c-ghost") and r["state"] in ("SEND", "REPLY")
+                       and r["on"] in ghostd]
+            expect(sample and any(r["prio"] == 42 for r in sample), "pidin does not show the sample at priority 42")
+            expect(serving, "no i2c-ghost thread is waiting on ghostd")
+            expect(serving[0]["prio"] == 42, "the i2c-ghost thread serving the sample runs at %d, not at the "
+                                             "sample's 42" % serving[0]["prio"])
+        finally:
+            ghost("thaw", "ghostd")
+        setv("climate", "temp", 31.5)
+        out_has(s, r"Temp: 31\.50", 5)
+    finally:
+        s.stop()
+    return ("idle, i2c-ghost's thread is at priority %s; serving a sample started at priority 42, it runs at 42 "
+            "(pidin, with ghostd frozen mid-call), then the sample reads 31.50 C" % ", ".join(str(x) for x in idle))
+
+
 def t_least_privilege():
     """ghostd gives up root once its names are registered, and still serves everything."""
     rows = [l.split() for l in ghost("sh", "pidin -p ghostd user").splitlines()]
@@ -775,6 +816,7 @@ EXTRA = [
     ("crash-recovery", "chip-mcp9808", "(GhostBoard feature)", t_crash_recovery),
     ("freeze", "temp-humidity-sht3x", "(GhostBoard feature)", t_freeze),
     ("least-privilege", "temp-humidity-sht3x", "(GhostBoard feature)", t_least_privilege),
+    ("priority-inheritance", "temp-humidity-sht3x", "(GhostBoard feature)", t_priority),
     ("relay-fixed", "eletromagnet-relay", "(GhostBoard feature)", t_relay_fixed),
     ("pca9685-findings", "pca9685-servo-controller", "(GhostBoard feature)", t_pca9685_findings),
     ("motor-kit-findings", "adafruit-dc-motor", "(GhostBoard feature)", t_motor_kit_findings),

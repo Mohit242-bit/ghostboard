@@ -18,6 +18,7 @@ You need a Linux x86_64 host with gcc, clang, Python 3 and QEMU. The QNX side al
 | a part model | the above, then `make realchips` and `make fuzz` | no |
 | `ghostd` or a driver | `tools/ghost up && tools/ghost deploy && tests/conformance/run.py` | yes |
 | `src/bsp` | `make bsp && tools/ghost deploy && tests/bsp/run.py` | yes |
+| `i2c-ghost`, `spi-ghost` or the bus log | the two rows above, then `tests/bsp/diff.py` to compare every transfer with QNX's Pi 4 drivers and `tests/bsp/plant.py` to check the comparison still catches planted bugs. With `--markdown`, each writes its part of `docs/bsp-diff.md` | yes |
 | the fault engine or its grading | `python3 tests/chaos/campaign.py --self-test`, then `tests/chaos/campaign.py` on QNX | the second |
 | a scenario | `tests/conformance/scenario.py scenarios/<name>.scn` | yes |
 | `tools/diagrams.py` | `tools/diagrams.py`, then commit the SVGs it writes to `docs/media` | no |

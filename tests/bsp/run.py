@@ -161,6 +161,11 @@ def spi_probe(spi, arg, prefix):
     return out, spi_lines(seq, prefix)
 
 
+def moved_at(line):
+    """'spi0.1 matrix at 10 MHz, 64 bytes, sum fa8141c5: tx [...]' -> '10 MHz, 64 bytes'."""
+    return re.sub(r", sum [0-9a-f]{8}$", "", line.split(": ", 1)[0]).split(" at ", 1)[-1]
+
+
 def check_spi():
     rows = []
     for spi, label in (("bsp", "as published"), ("bsp-fixed", "with spi-fixes.patch")):
@@ -169,22 +174,23 @@ def check_spi():
         fast = all(" at 10 MHz:" in l and "rated for (3.6 MHz)" in l for l in lines)
         ok = len(lines) == 2 and out.count("channel 0: 512") == 2 and (fast if spi == "bsp" else slow)
         note = ("the MCP3008 on CE0 is set up for 1 MHz and the MAX7219 on CE1 for 10 MHz; "
-                "CE0's transfers moved at: `%s`" % (lines[0].split(": ", 1)[0].split(" at ", 1)[-1] if lines else "?"))
+                "CE0's transfers moved at: `%s`" % (moved_at(lines[0]) if lines else "?"))
         if fast:
             note += " - faster than the MCP3008 is rated for (3.6 MHz at 5 V)"
         rows.append(("two rates, through the FIFO", label, ok, note))
     for spi, label in (("bsp", "as published"), ("bsp-fixed", "with spi-fixes.patch")):
         out, lines = spi_probe(spi, "dma", "spi0.1 matrix")
-        rate = lines[-1].split(": ", 1)[0].split(" at ", 1)[-1] if lines else "?"
+        rate = moved_at(lines[-1]) if lines else "?"
         want = "2 MHz, 64 bytes" if spi == "bsp" else "10 MHz, 64 bytes"
         ok = "by DMA: done" in out and rate == want
         rows.append(("two rates, by DMA", label, ok,
                      "CE1 is set up for 10 MHz with 32-bit words, then CE0 for 2 MHz; "
                      "CE1's 64-byte DMA transfer moved at: `%s`" % rate))
     out, lines = spi_probe("bsp", "long", "spi0.1 matrix")
-    ok = "100 bytes to CE1: done" in out and any(" at 1 MHz, 100 bytes:" in l for l in lines)
+    ok = "100 bytes to CE1: done" in out and any(" at 1 MHz, 100 bytes" in l for l in lines)
     rows.append(("100 bytes through the 64-byte FIFO", "as published", ok,
-                 "the device got all of it, in one transfer: `%s`" % (lines[-1].split(": ", 1)[0] if lines else "?")))
+                 "the device got all of it, in one transfer: `%s`"
+                 % (re.sub(r", sum [0-9a-f]{8}$", "", lines[-1].split(": ", 1)[0]) if lines else "?")))
     return rows
 
 

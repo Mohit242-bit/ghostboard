@@ -8,9 +8,13 @@ All notable changes to GhostBoard are in this file. The format follows [Keep a C
 
 - `make bsp-cov` and `tests/bsp/cov.py`: QNX's two Pi 4 drivers built with the SDK's gcov counters, and a line-by-line count of what the tests run in them, on a healthy board and with GhostBoard's faults ([`docs/bsp-coverage.md`](docs/bsp-coverage.md)).
 - `tests/conformance/scenario.py --junit FILE` writes a JUnit report, one test case a scenario, so a CI system can show each hardware test and its failure.
+- [`tests/bsp/diff.py`](tests/bsp/diff.py): each of QNX's 19 I2C and SPI samples runs once through GhostBoard's own drivers and once through QNX's Pi 4 drivers on the controller models, and every transfer on the wire is compared ([`docs/bsp-diff.md`](docs/bsp-diff.md)).
+- [`tests/bsp/plant.py`](tests/bsp/plant.py): bugs a driver writer could make, planted one at a time in GhostBoard's drivers, to show the comparison would catch a driver that gets a transfer wrong: 6 of 7 caught.
+- A conformance check of priority inheritance: the `i2c-ghost` thread that idles at priority 30 runs at 42 while it serves a sample started at priority 42.
 
 ### Changed
 
+- The bus log keeps the last 4,096 transfers, not 256, and gives a transfer too long to show a checksum of all its bytes.
 - The SPI clock fix (defect **Q**) is sent to QNX as [BSP pull request #3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3): 8 pull requests and 3 issues in all.
 - The README is a quarter shorter. How GhostBoard works and QNX's own Pi 4 drivers come first, then what it found, and the sample defects' write-ups are shorter.
 

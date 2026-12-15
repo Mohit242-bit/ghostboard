@@ -21,7 +21,7 @@
 #define GB_SPI_MAX_XFER  16384   /* the longest SPI transfer a part is given */
 #define GB_MAX_KV        24
 #define GB_MAX_PART_PINS 16
-#define GB_LOG_SIZE      256
+#define GB_LOG_SIZE      4096
 #define GB_LOG_TEXT      160
 
 /* Pin function, as the application configured it. */

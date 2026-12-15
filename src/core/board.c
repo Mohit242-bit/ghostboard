@@ -523,6 +523,16 @@ static gb_part_t *spi_part(gb_board_t *b, int bus, int dev)
     return NULL;
 }
 
+/* FNV-1a, to name in the log every byte of a transfer too long to show. */
+static uint32_t fnv1a(uint32_t h, const uint8_t *p, size_t n)
+{
+    while (n--) {
+        h ^= *p++;
+        h *= 16777619u;
+    }
+    return h;
+}
+
 /* " at 1 MHz", " at 125 kHz", or "" if the rate is not known. */
 static void fmt_hz(char *out, size_t n, uint32_t hz)
 {
@@ -546,6 +556,7 @@ static int spi_exchange(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t le
         snprintf(over, sizeof over, " - faster than the part is rated for (%s)", rated + 4);
     }
     log_bytes(hex_tx, sizeof hex_tx, buf, len);
+    uint32_t sum = fnv1a(2166136261u, buf, len);
     int loose = p && p->fault == GB_FAULT_NACK && fault_hits(p);
     if (!p || p->fault == GB_FAULT_UNPLUGGED || !p->ops->spi_xfer || loose) {
         /* A floating MISO line reads as all ones. The transfer itself succeeds:
@@ -575,7 +586,10 @@ static int spi_exchange(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t le
         why = flipped;
     }
     log_bytes(hex_rx, sizeof hex_rx, buf, len);
-    gb_log(b, "spi%d.%d %s%s: tx [%s] rx [%s]%s%s", bus, dev, p->name, at, hex_tx, hex_rx, why, over);
+    char sums[24] = "";
+    if (len > 16)                   /* every byte sent and received, as one number */
+        snprintf(sums, sizeof sums, ", sum %08x", (unsigned)fnv1a(sum, buf, len));
+    gb_log(b, "spi%d.%d %s%s%s: tx [%s] rx [%s]%s%s", bus, dev, p->name, at, sums, hex_tx, hex_rx, why, over);
     return rc;
 }
 

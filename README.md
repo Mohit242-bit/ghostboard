@@ -1,4 +1,9 @@
-# GhostBoard
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.svg">
+    <img src="docs/media/banner.svg" alt="GhostBoard" width="900">
+  </picture>
+</h1>
 
 **Virtual Raspberry Pi hardware for QNX 8.0, down to the Pi's own I2C and SPI controllers. QNX's 31 hardware samples and its own Raspberry Pi 4 drivers run on it unchanged, and every part can fail on command. Breaking parts on purpose found 17 defects in QNX's sample code and Pi 4 drivers, and each one went back to QNX with a fix: 8 pull requests and 3 issues.**
 
@@ -94,6 +99,8 @@ QNX's new motor HAT library turned a negative throttle into a `uint16_t` duty cy
 All 17, how each was found, and each fix: [below](#all-17-defects).
 
 ## For judges
+
+**Entry:** Low-level Software. GhostBoard's own I2C and SPI drivers are built on the DDK's frameworks (`libi2c-master`, `libio-spi`), QNX's own Pi 4 board support drivers run unchanged on its models of the BCM2711, and fixes for the defects it found went to QNX: two to that board support package, six to the samples. For the bonus prizes: the [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) (Best Codelab) and [QNX parts used](#qnx-parts-used) (Best Use of QNX-specific Technologies).
 
 **In five minutes:** the driver trace at the top, then [QNX's own Pi 4 drivers on virtual silicon](#qnxs-own-pi-4-drivers-on-virtual-silicon) and the three defects they showed, the fixes at QNX ([BSP pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2), [#3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3)), one [recorded QNX session](https://mohit242-bit.github.io/ghostboard/demo/?replay=pi4-driver), and the [codelab](https://mohit242-bit.github.io/ghostboard/codelab/).
 

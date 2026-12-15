@@ -4,7 +4,7 @@
 #   make test       build and run the host unit tests (plain gcc, no QNX needed)
 #   make samples    build QNX's official hardware samples, unmodified
 #   make realchips  check the part models against recordings of physical chips
-#   make bsp        build QNX's own Raspberry Pi 4 I2C driver to run on GhostBoard
+#   make bsp        build QNX's own Raspberry Pi 4 I2C and SPI drivers to run on GhostBoard
 #   make clean
 #
 # Before the first QNX build:   source ~/qnx800/qnxsdp-env.sh
@@ -64,7 +64,7 @@ $(OUT)/spi-ghost: $(OUT)/obj/spi-ghost/spi_ghost.o
 BSP     := build/bsp
 BSP_SRC := bus_speed.c fini.c info.c init.c lib.c options.c recv.c send.c slave_addr.c version.c wait.c
 
-bsp: check-env $(OUT)/i2c-bcm2711 $(OUT)/i2c-bcm2711-fixed
+bsp: check-env $(OUT)/i2c-bcm2711 $(OUT)/i2c-bcm2711-fixed $(OUT)/spi-bcm2711 $(OUT)/spi-bcm2711-fixed
 
 $(BSP)/i2c/wait.c: tools/fetch-bsp.sh
 	tools/fetch-bsp.sh $(BSP)
@@ -81,6 +81,29 @@ $(OUT)/i2c-bcm2711: $(BSP)/i2c/wait.c $(OUT)/obj/bsp/bsc.o src/bsp/bsc_shim.h
 $(OUT)/i2c-bcm2711-fixed: $(BSP)/fixed/wait.c $(OUT)/obj/bsp/bsc.o src/bsp/bsc_shim.h
 	$(QCC) -std=gnu11 -O2 -g -include src/bsp/bsc_shim.h -I$(BSP)/include -o $@ \
 		$(addprefix $(BSP)/fixed/,$(BSP_SRC)) $(OUT)/obj/bsp/bsc.o -li2c-master -lsecpol
+
+# QNX's own Raspberry Pi 4 SPI driver, spi-bcm2711, the same way, on
+# GhostBoard's model of the Pi's SPI controller (src/bsp/spi.c). It links
+# io-spi like any io-spi driver. In place of the BCM2711 DMA library,
+# spi.c's get_dmafuncs() gives it DMA channels that serve the model's FIFOs.
+# The -fixed build has src/bsp/spi-fixes.patch applied.
+BSP_SPI_SRC := config.c devinfo.c dma.c drvinfo.c fini.c init.c intr.c setcfg.c wait.c xfer.c
+
+$(BSP)/spi/xfer.c: tools/fetch-bsp.sh
+	tools/fetch-bsp.sh $(BSP)
+	@touch $@
+
+$(BSP)/spi-fixed/xfer.c: $(BSP)/spi/xfer.c src/bsp/spi-fixes.patch
+	rm -rf $(BSP)/spi-fixed && cp -r $(BSP)/spi $(BSP)/spi-fixed
+	patch -s -d $(BSP)/spi-fixed -p1 < src/bsp/spi-fixes.patch
+
+$(OUT)/spi-bcm2711: $(BSP)/spi/xfer.c $(OUT)/obj/bsp/spi.o src/bsp/spi_shim.h
+	$(QCC) -std=gnu11 -O2 -g -include src/bsp/spi_shim.h -I$(BSP)/include -o $@ \
+		$(addprefix $(BSP)/spi/,$(BSP_SPI_SRC)) $(OUT)/obj/bsp/spi.o -lio-spi -lslog2 -lsecpol
+
+$(OUT)/spi-bcm2711-fixed: $(BSP)/spi-fixed/xfer.c $(OUT)/obj/bsp/spi.o src/bsp/spi_shim.h
+	$(QCC) -std=gnu11 -O2 -g -include src/bsp/spi_shim.h -I$(BSP)/include -o $@ \
+		$(addprefix $(BSP)/spi-fixed/,$(BSP_SPI_SRC)) $(OUT)/obj/bsp/spi.o -lio-spi -lslog2 -lsecpol
 
 samples: check-env
 	tools/build-samples.sh $(ARCH)

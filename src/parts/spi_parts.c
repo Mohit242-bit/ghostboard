@@ -61,6 +61,7 @@ static void max7219_json(gb_part_t *p, gb_buf_t *o)
 const gb_part_ops_t gb_part_max7219 = {
     .type = "max7219", .summary = "MAX7219 driving an 8x8 LED matrix (SPI)",
     .init = max7219_init, .spi_xfer = max7219_xfer, .json = max7219_json,
+    .spi_max_hz = 10000000,             /* datasheet: 10 MHz serial interface */
 };
 
 /* ----------------------------------------------------------------- MCP3008 */
@@ -130,6 +131,8 @@ static void mcp3008_json(gb_part_t *p, gb_buf_t *o)
 const gb_part_ops_t gb_part_mcp3008 = {
     .type = "mcp3008", .summary = "MCP3008 10-bit ADC with a joystick on channels 0 (X) and 1 (Y)",
     .init = mcp3008_init, .spi_xfer = mcp3008_xfer, .set = mcp3008_set, .json = mcp3008_json,
+    .spi_pure = 1,                      /* its reply is worked out from the bits it was sent */
+    .spi_max_hz = 3600000,              /* datasheet: 3.6 MHz at 5 V, 1.35 MHz at 2.7 V */
 };
 
 /* ------------------------------------------------------------------ WS281x */

@@ -17,12 +17,19 @@
 
 typedef struct {
     uint16_t type;      /* GB_IPC_* */
-    uint16_t reserved;
+    uint16_t flags;     /* SPI: GB_IPC_SPI_MORE */
     int32_t  bus;
     int32_t  target;    /* I2C address or SPI device number */
     uint32_t tx_len;    /* bytes in data[] to send */
     uint32_t rx_len;    /* I2C: bytes to read back. SPI: ignored (full duplex) */
+    uint32_t sclk_hz;   /* SPI: the clock rate the bytes moved at, if the sender knows it; else 0 */
 } gb_ipc_hdr_t;
+
+/* SPI: chip select stays asserted after these bytes; more of the same
+ * transfer follows. A controller with a FIFO (src/bsp/spi.c) sends a
+ * transfer in pieces as it moves it, and a last piece, possibly empty,
+ * when chip select rises. */
+#define GB_IPC_SPI_MORE 0x0001
 
 typedef struct {
     gb_ipc_hdr_t hdr;

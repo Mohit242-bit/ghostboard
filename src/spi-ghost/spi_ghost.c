@@ -78,6 +78,7 @@ static int ghost_xfer(void *const hdl, spi_dev_t *const spi_dev, uint8_t *const 
     dev->msg.hdr.target = spi_dev->devinfo.devno;
     dev->msg.hdr.tx_len = n;
     dev->msg.hdr.rx_len = n;
+    dev->msg.hdr.sclk_hz = spi_dev->devinfo.current_clkrate;
     memcpy(dev->msg.data, buf, tnbytes);
     if (n > tnbytes) memset(dev->msg.data + tnbytes, 0, n - tnbytes);
 

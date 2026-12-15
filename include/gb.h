@@ -16,6 +16,8 @@
 
 #define GB_NUM_PINS      28
 #define GB_MAX_PARTS     64
+#define GB_SPI_BUSES     8       /* SPI buses that can carry a transfer in pieces (gb_app_spi_piece) */
+#define GB_SPI_MAX_XFER  16384   /* the longest SPI transfer a part is given */
 #define GB_MAX_KV        24
 #define GB_MAX_PART_PINS 16
 #define GB_LOG_SIZE      256
@@ -79,6 +81,13 @@ typedef struct gb_part_ops {
     void (*json)(gb_part_t *p, gb_buf_t *out);
     /* A timer started with gb_timer_start() expired. */
     void (*timer)(gb_part_t *p, int id);
+    /* SPI: what the part sends back depends only on the bytes it has been
+     * sent so far, and spi_xfer changes nothing else, so the reply to the
+     * first part of a transfer can be worked out before the rest arrives
+     * (gb_app_spi_piece). Leave 0 for a part that acts on a transfer. */
+    int      spi_pure;
+    /* SPI: the fastest clock the part is rated for, in Hz (0: not given). */
+    uint32_t spi_max_hz;
 } gb_part_ops_t;
 
 /* Fault-injection state the core keeps for every part (see gb_part_set "fault"). */
@@ -155,6 +164,12 @@ int  gb_app_pwm_duty(gb_board_t *b, int pin, unsigned duty);
 int  gb_app_i2c(gb_board_t *b, int bus, int addr, const uint8_t *tx, size_t txlen,
                 uint8_t *rx, size_t rxlen);
 int  gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len);
+/* The same transfer in pieces, as a controller with a FIFO moves it. With
+ * `more`, chip select stays asserted: buf gets the bytes the part shifts out
+ * meanwhile. Without it, chip select rises after these bytes (len may be 0)
+ * and the part gets the whole transfer, once. sclk_hz, if known, is logged
+ * and checked against the part's rating. */
+int  gb_app_spi_piece(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len, int more, uint32_t sclk_hz);
 
 /* ---- part side ---- */
 const gb_pin_t *gb_pin(gb_board_t *b, int pin);

@@ -21,6 +21,9 @@ support package, github.com/qnx/bsp_raspberrypi-bcm2711-rpi4, commit 0e19394
   - the source of its I2C driver, i2c-bcm2711 (src/hardware/i2c/bcm2711), and
     its register header bcm2711.h. src/bsp/fixes.patch changes two of these
     files; the patch is a modification of that Apache-2.0 code.
+  - the source of its SPI driver, spi-bcm2711 (src/hardware/spi/bcm2711).
+    src/bsp/spi-fixes.patch changes two of these files; the patch is a
+    modification of that Apache-2.0 code.
 
 Building also needs QNX SDP 8.0 headers and libraries (QNX Everywhere,
 non-commercial licence), installed by the user.
@@ -28,7 +31,8 @@ non-commercial licence), installed by the user.
 No code was copied from the following; they were used to check facts only:
 
   - Broadcom's BCM2711 ARM Peripherals datasheet (published by Raspberry Pi
-    Ltd): the I2C controller's registers and behaviour in src/bsp/bsc.c.
+    Ltd): the I2C and SPI controllers' registers and behaviour in
+    src/bsp/bsc.c and src/bsp/spi.c.
   - Chip datasheets (Microchip, TI, InvenSense, Bosch, TDK, Maxim, Rohm,
     Sensirion, NXP, Hitachi): register maps and behaviour in src/parts/ and
     chips/. The PCA9685 model follows NXP's datasheet, Rev. 4.

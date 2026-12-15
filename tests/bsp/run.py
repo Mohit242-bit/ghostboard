@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""QNX's own Raspberry Pi 4 I2C driver, on GhostBoard.
+"""QNX's own Raspberry Pi 4 I2C and SPI drivers, on GhostBoard.
 
-i2c-bcm2711 is the I2C driver in QNX's Raspberry Pi 4 board support package.
-`make bsp` builds it from QNX's source, unchanged, on GhostBoard's model of
-the Pi's I2C controller (src/bsp/bsc.c). This script:
+i2c-bcm2711 and spi-bcm2711 are the I2C and SPI drivers in QNX's Raspberry
+Pi 4 board support package. `make bsp` builds them from QNX's source,
+unchanged, on GhostBoard's models of the Pi's I2C controller (src/bsp/bsc.c)
+and SPI controller (src/bsp/spi.c). This script:
 
 1. runs every official QNX sample that uses I2C through QNX's driver in place
    of i2c-ghost (tests/conformance/run.py with GHOST_I2C=bsp);
@@ -14,7 +15,15 @@ the Pi's I2C controller (src/bsp/bsc.c). This script:
               transfer, as when a higher-priority thread is ready then;
      clkt     the sensor holds the clock past the controller's timeout,
               from the start, and in the middle of a run while the light
-              changes.
+              changes;
+3. runs every official QNX sample that uses SPI through QNX's SPI driver in
+   place of spi-ghost (GHOST_SPI=bsp);
+4. sets up two SPI devices on one bus at different clock rates, the rates
+   QNX's MCP3008 and MAX7219 samples use (tests/target/spi_rates.c), and
+   reads the clock each transfer really moved at from GhostBoard's bus log:
+   with the driver as QNX publishes it and with src/bsp/spi-fixes.patch,
+   for a transfer through the FIFO and for one by DMA;
+5. records, register by register, one MCP3008 read through each driver.
 
 Usage:
     make bsp && tools/ghost up && tools/ghost deploy
@@ -40,8 +49,15 @@ I2C_TESTS = ["light-sensor-bh1750", "temp-humidity-sht3x", "pcf8591-10kpot", "pc
              "pca9685-servo-controller", "adafruit-dc-motor-test", "adafruit-stepper-test", "fault-unplug"]
 
 
-def ghost(*args, driver="bsp", timeout=90):
+# Every official sample program that talks SPI.
+SPI_TESTS = ["led-max7219-matrix", "mcp3008-joystick", "joystick-matrix-game", "ws281x-rainbow",
+             "fastled-rgb-set", "fastled-color-temp", "fastled-demo-reel"]
+
+
+def ghost(*args, driver="bsp", spi=None, timeout=90):
     env = dict(os.environ, GHOST_I2C=driver)
+    if spi:
+        env["GHOST_SPI"] = spi
     r = subprocess.run([GHOST] + list(args), env=env, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError("ghost %s failed: %s" % (" ".join(args), (r.stderr or r.stdout).strip()))
@@ -131,6 +147,69 @@ def check_faults():
     return rows
 
 
+def spi_lines(seq, prefix):
+    return [r["text"] for r in bus_log(seq) if r["text"].startswith(prefix)]
+
+
+def spi_probe(spi, arg, prefix):
+    """Starts the two-device board afresh on the given SPI driver, runs the
+    probe, and returns what it printed and the bus log lines for one device."""
+    ghost("start", "joystick-matrix-game", spi=spi)
+    seq = max([r["seq"] for r in bus_log(0)] or [0])
+    out = ghost("sh", "/data/ghostboard/samples/spi-rates %s" % arg, spi=spi)
+    return out, spi_lines(seq, prefix)
+
+
+def check_spi():
+    rows = []
+    for spi, label in (("bsp", "as published"), ("bsp-fixed", "with spi-fixes.patch")):
+        out, lines = spi_probe(spi, "2", "spi0.0 joystick")
+        slow = all(" at 1 MHz:" in l and "faster" not in l for l in lines)
+        fast = all(" at 10 MHz:" in l and "rated for (3.6 MHz)" in l for l in lines)
+        ok = len(lines) == 2 and out.count("channel 0: 512") == 2 and (fast if spi == "bsp" else slow)
+        note = ("the MCP3008 on CE0 is set up for 1 MHz and the MAX7219 on CE1 for 10 MHz; "
+                "CE0's transfers moved at: `%s`" % (lines[0].split(": ", 1)[0].split(" at ", 1)[-1] if lines else "?"))
+        if fast:
+            note += " - faster than the MCP3008 is rated for (3.6 MHz at 5 V)"
+        rows.append(("two rates, through the FIFO", label, ok, note))
+    for spi, label in (("bsp", "as published"), ("bsp-fixed", "with spi-fixes.patch")):
+        out, lines = spi_probe(spi, "dma", "spi0.1 matrix")
+        rate = lines[-1].split(": ", 1)[0].split(" at ", 1)[-1] if lines else "?"
+        want = "2 MHz, 64 bytes" if spi == "bsp" else "10 MHz, 64 bytes"
+        ok = "by DMA: done" in out and rate == want
+        rows.append(("two rates, by DMA", label, ok,
+                     "CE1 is set up for 10 MHz with 32-bit words, then CE0 for 2 MHz; "
+                     "CE1's 64-byte DMA transfer moved at: `%s`" % rate))
+    out, lines = spi_probe("bsp", "long", "spi0.1 matrix")
+    ok = "100 bytes to CE1: done" in out and any(" at 1 MHz, 100 bytes:" in l for l in lines)
+    rows.append(("100 bytes through the 64-byte FIFO", "as published", ok,
+                 "the device got all of it, in one transfer: `%s`" % (lines[-1].split(": ", 1)[0] if lines else "?")))
+    return rows
+
+
+def register_trace(spi):
+    """The probe sets up CE0 for 1 MHz and CE1 for 10 MHz, then reads the
+    MCP3008 on CE0: every register access from the set-up to the end of that
+    read, without the times."""
+    ghost("start", "joystick-matrix-game", spi=spi)
+    ghost("spi", "trace", spi=spi)
+    try:
+        ghost("sh", "/data/ghostboard/samples/spi-rates 1", spi=spi)
+        log = ghost("sh", "cat /data/ghostboard/spi.log", spi=spi)
+    finally:
+        ghost("spi", "none", spi=spi)
+    lines, seen = [], False
+    for l in log.splitlines():
+        m = re.match(r"spi\d+-trace\s+[\d.]+ us\s+(.*)", l)
+        if not m:
+            continue
+        lines.append(m.group(1))
+        seen = seen or m.group(1).startswith("TA set: chip select 0")
+        if seen and m.group(1).startswith("TA cleared"):
+            break
+    return lines
+
+
 def main():
     args = sys.argv[1:]
     markdown = None
@@ -153,26 +232,60 @@ def main():
     faults = check_faults()
     for fault, driver, ok, note in faults:
         print("%-8s %-17s %s  %s" % (fault, driver, "PASS" if ok else "FAIL", note))
+
+    print("\nQNX's samples through QNX's Raspberry Pi 4 SPI driver:")
+    r = subprocess.run([sys.executable, CONFORMANCE] + SPI_TESTS, env=dict(os.environ, GHOST_SPI="bsp"),
+                       capture_output=True, text=True, timeout=1800)
+    print(r.stdout.rstrip())
+    spi_results = []
+    for line in r.stdout.splitlines():
+        m = re.match(r"(\S+)\s+(PASS|FAIL)\s+[\d.]+s\s+(.*)", line)
+        if m:
+            spi_results.append((m.group(1), m.group(2) == "PASS", m.group(3)))
+    spi_passed = sum(1 for x in spi_results if x[1])
+
+    print("\nTwo SPI devices at two clock rates on one bus:")
+    spi_checks = check_spi()
+    for what, driver, ok, note in spi_checks:
+        print("%-36s %-21s %s  %s" % (what, driver, "PASS" if ok else "FAIL", note))
+    traces = [(spi, register_trace(spi)) for spi in ("bsp", "bsp-fixed")]
     ghost("stop")
 
     summary = ("%d of %d official I2C sample programs pass through QNX's own Raspberry Pi 4 I2C driver; "
                "%d of %d fault checks behave as expected" % (passed, len(official), sum(f[2] for f in faults), len(faults)))
-    print("\n" + summary + ".")
+    spi_summary = ("%d of %d official SPI sample programs pass through QNX's own Raspberry Pi 4 SPI driver; "
+                   "%d of %d clock checks behave as expected" % (spi_passed, len(SPI_TESTS),
+                                                                 sum(c[2] for c in spi_checks), len(spi_checks)))
+    print("\n" + summary + ".\n" + spi_summary + ".")
 
     if markdown:
         with open(markdown, "w") as f:
-            f.write("# QNX's Raspberry Pi 4 I2C driver on GhostBoard\n\n")
+            f.write("# QNX's Raspberry Pi 4 I2C and SPI drivers on GhostBoard\n\n")
             f.write("Generated by `tests/bsp/run.py` on %s. Do not edit by hand.\n\n" % time.strftime("%Y-%m-%d"))
-            f.write("Driver: `i2c-bcm2711` from `github.com/qnx/bsp_raspberrypi-bcm2711-rpi4` at `0e19394`, built "
-                    "from QNX's source unchanged (`make bsp`), on GhostBoard's model of the BCM2711 I2C controller. "
-                    "Target: QNX 8.0, QEMU x86_64.\n\n**%s.**\n\n" % summary)
+            f.write("Drivers: `i2c-bcm2711` and `spi-bcm2711` from `github.com/qnx/bsp_raspberrypi-bcm2711-rpi4` at "
+                    "`0e19394`, built from QNX's source unchanged (`make bsp`), on GhostBoard's models of the BCM2711 "
+                    "I2C and SPI controllers (`src/bsp/bsc.c`, `src/bsp/spi.c`). Target: QNX 8.0, QEMU x86_64.\n\n")
+            f.write("## I2C: `i2c-bcm2711`\n\n**%s.**\n\n" % summary)
             f.write("| Program | Result | What was checked |\n|---|---|---|\n")
             for name, ok, note in results:
                 f.write("| `%s` | %s | %s |\n" % (name, "pass" if ok else "**FAIL**", note.replace("|", "\\|")))
             f.write("\n| Controller fault | Driver | As expected | What happened |\n|---|---|---|---|\n")
             for fault, driver, ok, note in faults:
                 f.write("| `%s` | %s | %s | %s |\n" % (fault, driver, "yes" if ok else "**no**", note.replace("|", "\\|")))
-    return 0 if passed == len(official) and all(x[1] for x in results) and all(f[2] for f in faults) else 1
+            f.write("\n## SPI: `spi-bcm2711`\n\n**%s.**\n\n" % spi_summary)
+            f.write("| Program | Result | What was checked |\n|---|---|---|\n")
+            for name, ok, note in spi_results:
+                f.write("| `%s` | %s | %s |\n" % (name, "pass" if ok else "**FAIL**", note.replace("|", "\\|")))
+            f.write("\n| Check | Driver | As expected | What happened |\n|---|---|---|---|\n")
+            for what, driver, ok, note in spi_checks:
+                f.write("| %s | %s | %s | %s |\n" % (what, driver, "yes" if ok else "**no**", note.replace("|", "\\|")))
+            for spi, lines in traces:
+                f.write("\nOne MCP3008 read on CE0, set up for 1 MHz after CE1 was set up for 10 MHz, %s, "
+                        "register by register (`ghost spi trace`):\n\n```\n%s\n```\n"
+                        % ("as QNX publishes the driver" if spi == "bsp" else "with spi-fixes.patch", "\n".join(lines)))
+    ok_i2c = passed == len(official) and all(x[1] for x in results) and all(f[2] for f in faults)
+    ok_spi = spi_passed == len(SPI_TESTS) and all(c[2] for c in spi_checks)
+    return 0 if ok_i2c and ok_spi else 1
 
 
 if __name__ == "__main__":

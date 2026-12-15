@@ -69,6 +69,7 @@ b temp-humidity-sht3x-crc $P/temp-humidity-sht3x/c/src/temp-humidity-sht3x.c $H/
 b mcp3008-joystick-checked $P/mcp-3008-joystick/c/src/mcp-3008-joystick.c $H/common/rpi_spi/rpi_spi.c
 b eletromagnet-relay-fixed $P/eletromagnet-relay/c/src/eletromagnet-relay.c $H/common/rpi_gpio/rpi_gpio.c
 b i2c_lock_repro        tests/target/i2c_lock_repro.c $H/common/rpi_i2c/rpi_i2c.c
+b spi-rates             tests/target/spi_rates.c $H/common/rpi_spi/rpi_spi.c
 
 # The samples QNX merged on Dec 10, 2026, built unmodified like the others: the
 # PCA9685 servo controller (pull request #1) and the Adafruit DC & Stepper

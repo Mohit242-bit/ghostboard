@@ -60,7 +60,8 @@ static void *ipc_thread(void *arg)
             MsgReply(rcvid, rc ? GB_IPC_NACK : 0, rx, rc ? 0 : h->rx_len);
         } else if (h->type == GB_IPC_SPI) {
             gbd_lock();
-            gb_app_spi(g_board, h->bus, h->target, msg->data, h->tx_len);
+            gb_app_spi_piece(g_board, h->bus, h->target, msg->data, h->tx_len, (h->flags & GB_IPC_SPI_MORE) != 0,
+                             h->sclk_hz);
             gbd_unlock();
             MsgReply(rcvid, 0, msg->data, h->tx_len);
         } else {

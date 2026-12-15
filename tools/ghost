@@ -17,11 +17,15 @@
 #   ghost set <part> <key> <value>
 #   ghost fault <part> <none|unplugged|nack|bitflip|stuck|glitch> [rate]
 #   ghost bsc <none|clkt|preempt us>   a fault in the Pi's I2C controller (GHOST_I2C=bsp)
+#   ghost spi <none|trace>   trace the Pi's SPI controller, register by register (GHOST_SPI=bsp)
 #   ghost state | log | parts
 #
 # GHOST_I2C=bsp runs QNX's own Raspberry Pi 4 I2C driver (built by `make bsp`)
 # in place of i2c-ghost, on GhostBoard's model of the Pi's I2C controller;
 # GHOST_I2C=bsp-fixed runs it with the fixes in src/bsp/fixes.patch.
+# GHOST_SPI=bsp runs QNX's own Raspberry Pi 4 SPI driver (spi-bcm2711, also
+# built by `make bsp`) in place of spi-ghost, on GhostBoard's model of the
+# Pi's SPI controller.
 #
 # The VM's SSH and bench ports are forwarded to 127.0.0.1 only.
 #
@@ -45,6 +49,13 @@ case "${GHOST_I2C:-ghost}" in
     bsp)       I2C_DRV=i2c-bcm2711;       I2C_ARGS="-p 0xfe804000 --b100000 --u1" ;;
     bsp-fixed) I2C_DRV=i2c-bcm2711-fixed; I2C_ARGS="-p 0xfe804000 --b100000 --u1" ;;
     *) echo "ghost: GHOST_I2C must be ghost, bsp or bsp-fixed" >&2; exit 1 ;;
+esac
+# The SPI driver.
+case "${GHOST_SPI:-ghost}" in
+    ghost)     SPI_DRV=spi-ghost;         SPI_CONF=spi.conf ;;
+    bsp)       SPI_DRV=spi-bcm2711;       SPI_CONF=spi-bsp.conf ;;
+    bsp-fixed) SPI_DRV=spi-bcm2711-fixed; SPI_CONF=spi-bsp.conf ;;
+    *) echo "ghost: GHOST_SPI must be ghost, bsp or bsp-fixed" >&2; exit 1 ;;
 esac
 need_env() { [ -n "${QNX_HOST:-}" ] || die "QNX environment not set. Run: source ~/qnx800/qnxsdp-env.sh"; }
 tsh() { ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@"; }
@@ -98,15 +109,15 @@ cmd_deploy() {
     cmd_stop
     # Remove the old binaries first: a file that was just executing can stay
     # busy for a moment, and unlinking does not need it to be idle.
-    tsh "cd $TDIR && rm -f ghostd i2c-ghost spi-ghost i2c-bcm2711 i2c-bcm2711-fixed"
+    tsh "cd $TDIR && rm -f ghostd i2c-ghost spi-ghost i2c-bcm2711 i2c-bcm2711-fixed spi-bcm2711 spi-bcm2711-fixed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$out/ghostd" "$out/i2c-ghost" "$out/spi-ghost" "root@127.0.0.1:$TDIR/" || die "copy failed"
-    # QNX's Raspberry Pi 4 I2C driver, if `make bsp` built it.
+    # QNX's Raspberry Pi 4 I2C and SPI drivers, if `make bsp` built them.
     local bsp
-    for bsp in "$out/i2c-bcm2711" "$out/i2c-bcm2711-fixed"; do
+    for bsp in "$out/i2c-bcm2711" "$out/i2c-bcm2711-fixed" "$out/spi-bcm2711" "$out/spi-bcm2711-fixed"; do
         [ -x "$bsp" ] || continue
         scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$bsp" "root@127.0.0.1:$TDIR/" || die "copy failed"
     done
-    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
+    scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/boards/*.conf "$ROOT/tools/spi.conf" "$ROOT/tools/spi-bsp.conf" "root@127.0.0.1:$TDIR/boards/" || die "copy failed"
     scp -O "${SSH_OPTS[@]}" -P "$SSH_PORT" -q "$ROOT"/chips/*.chip "root@127.0.0.1:$TDIR/chips/" || die "copy failed"
     # QNX's System Launch and Monitor, from the SDK, to supervise GhostBoard.
     local slm="${QNX_TARGET:-}/$ARCH/usr/sbin/slm"
@@ -125,8 +136,8 @@ cmd_deploy() {
 # Stop the supervisor first so it does not restart anything, then the drivers
 # before ghostd, then wait until all of them are really gone.
 cmd_stop() {
-    tsh "slay -f slm >/dev/null 2>&1; slay -f spi-ghost i2c-ghost i2c-bcm2711 i2c-bcm2711-fixed >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
-         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e i2c-bcm2711 -e spi-ghost -e /slm || break; sleep 0.2; done; true"
+    tsh "slay -f slm >/dev/null 2>&1; slay -f spi-ghost i2c-ghost i2c-bcm2711 i2c-bcm2711-fixed spi-bcm2711 spi-bcm2711-fixed >/dev/null 2>&1; slay -f ghostd >/dev/null 2>&1; \
+         for i in 1 2 3 4 5 6 7 8 9 10; do pidin -F %N | grep -q -e ghostd -e i2c-ghost -e i2c-bcm2711 -e spi-ghost -e spi-bcm2711 -e /slm || break; sleep 0.2; done; true"
 }
 
 # ghostd registers its names as root, then runs as this unprivileged user,
@@ -156,9 +167,9 @@ slm_config() {
     <SLM:waitfor wait="pathname" polltime="100:5000">/dev/i2c1</SLM:waitfor>
     <SLM:repair backoff="1">restart</SLM:repair>
   </SLM:component>
-  <SLM:component name="spi-ghost">
-    <SLM:command>$TDIR/spi-ghost</SLM:command>
-    <SLM:args>-c $TDIR/boards/spi.conf</SLM:args>
+  <SLM:component name="$SPI_DRV">
+    <SLM:command>$TDIR/$SPI_DRV</SLM:command>
+    <SLM:args>-c $TDIR/boards/$SPI_CONF</SLM:args>
     <SLM:depend state="stateless">ghostd</SLM:depend>
     <SLM:stderr iomode="a">$TDIR/spi.log</SLM:stderr>
     <SLM:waitfor wait="pathname" polltime="100:5000">/dev/io-spi/spi0/dev0</SLM:waitfor>
@@ -188,7 +199,7 @@ cmd_start() {
     tsh "cd $TDIR && (./ghostd -b boards/$board.conf -U $GHOSTD_UID >ghostd.log 2>&1 &) ; \
          for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/gpio/msg ] && break; sleep 0.2; done; \
          [ -e /dev/gpio/msg ] || { cat ghostd.log; exit 1; }; \
-         ./$I2C_DRV $I2C_ARGS >i2c.log 2>&1; ./spi-ghost -c $TDIR/boards/spi.conf >spi.log 2>&1; $wait_up" \
+         ./$I2C_DRV $I2C_ARGS >i2c.log 2>&1; ./$SPI_DRV -c $TDIR/boards/$SPI_CONF >spi.log 2>&1; $wait_up" \
         || { tsh "cd $TDIR && cat ghostd.log i2c.log spi.log 2>/dev/null"; die "start failed"; }
     echo "GhostBoard running with board '$board'."
 }
@@ -250,6 +261,11 @@ sh) shift; tsh "$@" ;;
 tty) shift; ssh -tt "${SSH_OPTS[@]}" -p "$SSH_PORT" root@127.0.0.1 "$@" ;;
 run) shift; cmd_run "$@" ;;
 set) [ $# -eq 4 ] || die "usage: ghost set <part> <key> <value>"; api "/api/set?part=$2&key=$3&value=$4" ;;
+spi) case "${2:-}" in
+         none) tsh "rm -f $TDIR/spi.fault" ;;
+         trace) tsh "echo trace > $TDIR/spi.fault" ;;
+         *) die "usage: ghost spi <none|trace>" ;;
+     esac ;;
 bsc) case "${2:-}" in
          none) tsh "rm -f $TDIR/bsc.fault" ;;
          clkt) tsh "echo clkt > $TDIR/bsc.fault" ;;

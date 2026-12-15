@@ -385,6 +385,37 @@ static void test_ws281x_decode(void)
     gb_board_free(b);
 }
 
+/* A controller with a FIFO (src/bsp/spi.c) sends a transfer in pieces while
+ * chip select stays down. */
+static void test_spi_pieces(void)
+{
+    g_test = "spi pieces";
+    gb_board_t *b = board("mcp3008 name=j spi=0.0\nmax7219 name=m spi=0.1\n");
+    gb_part_set(b, "j", "ch3", 0x2A5);
+    /* An MCP3008 read moved in two pieces gets the reply it gets in one. */
+    uint8_t p1[1] = { 0x01 }, p2[2] = { (uint8_t)((0x08 | 3) << 4), 0x00 }, none[1];
+    CHECK(gb_app_spi_piece(b, 0, 0, p1, 1, 1, 0) == 0 && p1[0] == 0);
+    CHECK(gb_app_spi_piece(b, 0, 0, p2, 2, 1, 0) == 0 && ((p2[0] & 0x03) << 8 | p2[1]) == 0x2A5);
+    CHECK(gb_app_spi_piece(b, 0, 0, none, 0, 0, 0) == 0);          /* chip select rises */
+    /* A MAX7219 write in two pieces latches when chip select rises, not before. */
+    uint8_t on[2] = { 0x0C, 0x01 }, reg[1] = { 0x01 }, val[1] = { 0x81 };
+    gb_app_spi(b, 0, 1, on, 2);
+    gb_app_spi_piece(b, 0, 1, reg, 1, 1, 0);
+    CHECK(has(json_of(b, "m"), "\"rows\":[0,0,0,0,0,0,0,0]"));
+    gb_app_spi_piece(b, 0, 1, val, 1, 0, 0);
+    CHECK(has(json_of(b, "m"), "\"rows\":[129,0,0,0,0,0,0,0]"));
+    /* The clock the controller used is logged and checked against the part's rating. */
+    uint8_t rd[3] = { 0x01, 0x80, 0x00 };
+    gb_app_spi_piece(b, 0, 0, rd, 3, 0, 10000000);
+    gb_buf_t log;
+    gb_buf_init(&log);
+    gb_log_json(b, 0, &log);
+    CHECK(has(log.data, "j at 10 MHz: tx [01 80 00]"));
+    CHECK(has(log.data, "faster than the part is rated for (3.6 MHz)"));
+    gb_buf_free(&log);
+    gb_board_free(b);
+}
+
 void gb_rover_step(gb_part_t *p, double dt);
 
 static void test_rover_closed_loop(void)
@@ -765,7 +796,7 @@ int main(void)
         test_pins_and_pulls, test_timers_fire_in_order, test_board_file_errors, test_i2c_addressing_and_unplug,
         test_led_and_pwm, test_keypad_matrix, test_hcsr04_echo_width, test_rotary_quadrature, test_servo_angle,
         test_bh1750, test_sht3x, test_pcf8591_previous_conversion, test_lcd1602, test_bno055, test_icm20948,
-        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_rover_closed_loop, test_declarative_chips, test_faults, test_relay,
+        test_mcp3008_bit_positions, test_max7219, test_ws281x_decode, test_spi_pieces, test_rover_closed_loop, test_declarative_chips, test_faults, test_relay,
         test_pca9685_registers, test_motorhat,
     };
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) tests[i]();

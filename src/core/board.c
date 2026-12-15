@@ -20,6 +20,10 @@ typedef struct {
     uint64_t   at_ns;
 } gb_timer_t;
 
+/* An SPI transfer that came in pieces (gb_app_spi_piece) and is still open:
+ * chip select is down. */
+typedef struct { int dev; size_t len; uint8_t *tx; } spi_open_t;
+
 struct gb_board {
     gb_pin_t   pins[GB_NUM_PINS];
     gb_part_t *parts[GB_MAX_PARTS];
@@ -33,6 +37,7 @@ struct gb_board {
     uint64_t   log_seq;      /* sequence number of the newest entry */
     char       title[64];
     uint64_t   rng;          /* fault injection: seeded, so a campaign can be repeated exactly */
+    spi_open_t spi_open[GB_SPI_BUSES];   /* one per bus */
 };
 
 #define GB_RNG_SEED 0x9E3779B97F4A7C15ULL
@@ -107,6 +112,7 @@ void gb_board_free(gb_board_t *b)
         free(b->parts[i]->state);
         free(b->parts[i]);
     }
+    for (int i = 0; i < GB_SPI_BUSES; i++) free(b->spi_open[i].tx);
     free(b);
 }
 
@@ -507,13 +513,36 @@ int gb_app_i2c(gb_board_t *b, int bus, int addr, const uint8_t *tx, size_t txlen
     return 0;
 }
 
-int gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len)
+static gb_part_t *spi_part(gb_board_t *b, int bus, int dev)
 {
-    char hex_tx[72], hex_rx[72];
-    gb_part_t *p = NULL;
     for (int i = 0; i < b->nparts; i++) {
         gb_part_t *c = b->parts[i];
-        if (c->spi_bus == bus && c->spi_dev == dev) { p = c; break; }
+        if (c->spi_bus == bus && c->spi_dev == dev) return c;
+    }
+    return NULL;
+}
+
+/* " at 1 MHz", " at 125 kHz", or "" if the rate is not known. */
+static void fmt_hz(char *out, size_t n, uint32_t hz)
+{
+    if (!hz) out[0] = 0;
+    else if (hz >= 1000000) snprintf(out, n, " at %.3g MHz", hz / 1e6);
+    else snprintf(out, n, " at %.3g kHz", hz / 1e3);
+}
+
+static int spi_exchange(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len, uint32_t hz)
+{
+    char hex_tx[72], hex_rx[72], at[48], over[72] = "";
+    gb_part_t *p = spi_part(b, bus, dev);
+    fmt_hz(at, sizeof at, hz);
+    if (len > 16) {                 /* the dumps below are cut short: say how long the transfer was */
+        size_t n = strlen(at);
+        snprintf(at + n, sizeof at - n, ", %zu bytes", len);
+    }
+    if (p && hz && p->ops->spi_max_hz && hz > p->ops->spi_max_hz) {
+        char rated[24];
+        fmt_hz(rated, sizeof rated, p->ops->spi_max_hz);
+        snprintf(over, sizeof over, " - faster than the part is rated for (%s)", rated + 4);
     }
     log_bytes(hex_tx, sizeof hex_tx, buf, len);
     int loose = p && p->fault == GB_FAULT_NACK && fault_hits(p);
@@ -522,7 +551,7 @@ int gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len)
          * SPI has no acknowledge, so the program cannot tell unless it checks. */
         memset(buf, 0xFF, len);
         if (loose) p->fx.injected++;
-        gb_log(b, "spi%d.%d: tx [%s], nothing answered%s", bus, dev, hex_tx,
+        gb_log(b, "spi%d.%d%s: tx [%s], nothing answered%s", bus, dev, at, hex_tx,
                loose ? " - injected fault: loose wire" : "");
         return 0;
     }
@@ -540,12 +569,61 @@ int gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len)
     }
     if (p->fault == GB_FAULT_BITFLIP && len && fault_hits(p)) {
         int bit;
-        size_t at = flip_bit(p, buf, len, &bit);
-        snprintf(flipped, sizeof flipped, " - injected fault: bit %d of byte %zu flipped", bit, at);
+        size_t at_byte = flip_bit(p, buf, len, &bit);
+        snprintf(flipped, sizeof flipped, " - injected fault: bit %d of byte %zu flipped", bit, at_byte);
         why = flipped;
     }
     log_bytes(hex_rx, sizeof hex_rx, buf, len);
-    gb_log(b, "spi%d.%d %s: tx [%s] rx [%s]%s", bus, dev, p->name, hex_tx, hex_rx, why);
+    gb_log(b, "spi%d.%d %s%s: tx [%s] rx [%s]%s%s", bus, dev, p->name, at, hex_tx, hex_rx, why, over);
+    return rc;
+}
+
+int gb_app_spi(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len)
+{
+    return spi_exchange(b, bus, dev, buf, len, 0);
+}
+
+int gb_app_spi_piece(gb_board_t *b, int bus, int dev, uint8_t *buf, size_t len, int more, uint32_t sclk_hz)
+{
+    spi_open_t *o = bus >= 0 && bus < GB_SPI_BUSES ? &b->spi_open[bus] : NULL;
+    if (!o || (!more && !o->len)) {                     /* the whole transfer in one piece */
+        if (!o && more) { memset(buf, 0xFF, len); return 0; }
+        return len ? spi_exchange(b, bus, dev, buf, len, sclk_hz) : 0;
+    }
+    if (o->len && o->dev != dev) o->len = 0;            /* chip select moved without rising: drop the old transfer */
+    if (!o->tx && !(o->tx = malloc(GB_SPI_MAX_XFER))) return -1;
+    if (len > GB_SPI_MAX_XFER) len = GB_SPI_MAX_XFER;
+    if (o->len + len > GB_SPI_MAX_XFER) {               /* longer than a part is given: hand over what came so far */
+        spi_exchange(b, bus, o->dev, o->tx, o->len, sclk_hz);
+        o->len = 0;
+    }
+    size_t at = o->len;
+    memcpy(o->tx + at, buf, len);
+    o->len += len;
+    o->dev = dev;
+    if (more) {
+        /* Chip select stays down. These bytes get what the part sends while
+         * it receives them; the part acts on the transfer when it ends. */
+        gb_part_t *p = spi_part(b, bus, dev);
+        if (!p || p->fault == GB_FAULT_UNPLUGGED || !p->ops->spi_xfer) {
+            memset(buf, 0xFF, len);                     /* floating MISO */
+        } else if (p->ops->spi_pure) {
+            uint8_t *t = malloc(o->len);                /* the reply so far depends only on the bytes so far */
+            if (!t) return -1;
+            memcpy(t, o->tx, o->len);
+            p->ops->spi_xfer(p, t, o->len);
+            memcpy(buf, t + at, len);
+            free(t);
+        } else {
+            memset(buf, 0, len);                        /* a part that only listens: nothing on MISO */
+        }
+        return 0;
+    }
+    /* Chip select rises: the part gets the whole transfer, once. */
+    size_t n = o->len;
+    o->len = 0;
+    int rc = spi_exchange(b, bus, dev, o->tx, n, sclk_hz);
+    memcpy(buf, o->tx + at, len);
     return rc;
 }
 

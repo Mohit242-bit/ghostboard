@@ -43,7 +43,7 @@
  },
  {
   "name": "motor-reverse",
-  "title": "QNX's motor library before release: 10 % reverse ran at 90 %, full reverse stopped",
+  "title": "QNX's new motor library, before its merge: 10 % reverse ran at 90 %, full reverse stopped",
   "duration": 14.502,
   "recorded": "2026-12-11"
  },

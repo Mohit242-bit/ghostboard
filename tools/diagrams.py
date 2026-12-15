@@ -263,7 +263,7 @@ def defects(theme, spi_pr=None):
             ("A", "I2C, SPI library", ["a lock is never released", "when the driver restarts"], "pr", "PR #3"),
             ("B", "I2C, SPI library", ["keeps a dead descriptor", "after a driver restart"], "pr", "PR #3"),
         ]),
-        ("Sample programs (H to N: found before QNX released them)", "qnx/Raspberry-Pi-Hardware-Component-Samples", [
+        ("Sample programs (H to N: tested before QNX merged them)", "qnx/Raspberry-Pi-Hardware-Component-Samples", [
             ("C", "SHT3x sample", ["corrupted readings", "printed as valid"], "pr", "PR #4"),
             ("D", "BH1750, PCF8591", ["exit on the first", "failed read"], "issue", "issue #7"),
             ("E", "MCP3008 joystick", ["a missing chip reads", "as a stick position"], "pr", "PR #5"),

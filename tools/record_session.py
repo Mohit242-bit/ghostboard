@@ -366,9 +366,9 @@ def scene_servo():
 
 def scene_motor():
     ghost("start", "motor-hat-demo")
-    r = Recorder("motor-reverse", "QNX's motor library before release: 10 % reverse ran at 90 %, full reverse stopped")
+    r = Recorder("motor-reverse", "QNX's new motor library, before its merge: 10 % reverse ran at 90 %, full reverse stopped")
     r.start()
-    r.caption("QNX's library for the Adafruit DC & Stepper Motor HAT, as it was before release, on QNX 8.0. The HAT is virtual.")
+    r.caption("QNX's library for the Adafruit DC & Stepper Motor HAT, as it was on its development branch before QNX merged it, on QNX 8.0. The HAT is virtual.")
     r.run("motor-throttle", "3 50 -10 -100")
     r.wait_out("throttle 50: set")
     r.caption("Throttle 50: forwards at 50 %. Correct.")

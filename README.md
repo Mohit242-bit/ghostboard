@@ -84,6 +84,8 @@ All 17, how each was found, and each fix: [below](#all-17-defects).
 
 ## For judges
 
+**In five minutes:** the driver trace at the top, then [QNX's own Pi 4 drivers on virtual silicon](#qnxs-own-pi-4-drivers-on-virtual-silicon) and the three defects they showed, the fixes at QNX ([BSP pull request #2](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2), [#3](https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/3)), one [recorded QNX session](https://mohit242-bit.github.io/ghostboard/demo/?replay=pi4-driver), and the [codelab](https://mohit242-bit.github.io/ghostboard/codelab/).
+
 | Criterion | Where to look |
 |---|---|
 | Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0 |

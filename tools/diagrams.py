@@ -278,32 +278,36 @@ def defects(theme, spi_pr=None):
             ("N", "stepper library", ["stepping backwards", "lurches forwards"], "pr", "PR #12"),
         ]),
     ]
-    cw, ch, gap, x0 = 196, 104, 12, 22
-    y = 108
+    # Four cards a row keeps the drawing narrow, so its text stays readable
+    # where a README or a Devpost story scales it down.
+    per_row, cw, ch, gap, x0 = 4, 196, 104, 12, 22
+    top = 126
+    y = top
     heights = []
     for _, _, cards in rows:
-        n = (len(cards) + 5) // 6
+        n = (len(cards) + per_row - 1) // per_row
         heights.append(n)
-    total_h = 108 + sum(34 + n * (ch + gap) + 14 for n in heights) + 10
-    s = new(1280, total_h, theme, "17 defects GhostBoard found, and where they are",
+    width = 2 * x0 + per_row * cw + (per_row - 1) * gap
+    total_h = top + sum(34 + n * (ch + gap) + 14 for n in heights) + 10
+    s = new(width, total_h, theme, "17 defects GhostBoard found, and where they are",
             "Three in QNX's Raspberry Pi 4 BSP drivers, two in the I2C and SPI libraries the samples link, and "
             "twelve in the sample programs. Each card gives the defect and what was sent to QNX.")
     s.text(24, 38, "17 defects, and where they are", size=22, weight=700)
-    s.text(24, 62, "In QNX's sample code and Pi 4 BSP drivers, none in the QNX OS. Found by breaking "
-                   "GhostBoard's virtual parts and controllers on purpose.", size=13.5, color=t["muted"])
+    s.text(24, 62, "In QNX's sample code and Pi 4 BSP drivers, none in the QNX OS.", size=13.5, color=t["muted"])
+    s.text(24, 80, "Found by breaking GhostBoard's virtual parts and controllers on purpose.", size=13.5, color=t["muted"])
     lx = 24
     for key in ("pr", "issue", "merged", "ready"):
         c, label = status[key]
-        s.add('<circle cx="%g" cy="86" r="6" fill="%s"/>' % (lx + 6, c))
-        s.text(lx + 18, 91, label, size=13, color=t["muted"])
+        s.add('<circle cx="%g" cy="104" r="6" fill="%s"/>' % (lx + 6, c))
+        s.text(lx + 18, 109, label, size=13, color=t["muted"])
         lx += 40 + len(label) * 7.2
     for (label, repo, cards), n in zip(rows, heights):
         s.text(x0, y + 22, label, size=15, weight=700)
         s.text(x0 + 8 + len(label) * 8.3, y + 22, repo, size=12, mono=True, color=t["muted"])
         y += 34
         for i, (letter, comp, desc, st, tag) in enumerate(cards):
-            cx = x0 + (i % 6) * (cw + gap)
-            cy = y + (i // 6) * (ch + gap)
+            cx = x0 + (i % per_row) * (cw + gap)
+            cy = y + (i // per_row) * (ch + gap)
             s.rect(cx, cy, cw, ch, t["neutral"], t["neutral_s"])
             s.text(cx + 14, cy + 30, letter, size=24, weight=800, color=t["qnx_s"] if label.startswith("QNX's") else t["text"])
             s.text(cx + 44, cy + 27, comp, size=13, weight=700)

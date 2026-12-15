@@ -206,8 +206,10 @@ def write_markdown(path, rows, seconds):
         kept = old[old.index(PLANTED):] if PLANTED in old else ""
     with open(path, "w") as f:
         f.write("# GhostBoard's drivers against QNX's Pi 4 drivers, on the wire\n\n")
+        # The page's own licence. REUSE-IgnoreStart
         f.write("<!-- SPDX-FileCopyrightText: 2026 Mohit Rawat -->\n")
         f.write("<!-- SPDX-License-Identifier: Apache-2.0 -->\n\n")
+        # REUSE-IgnoreEnd
         f.write("Written by [`tests/bsp/diff.py`](../tests/bsp/diff.py). GhostBoard's own drivers (`i2c-ghost`, "
                 "`spi-ghost`) hand each transfer to the parts in one message. QNX's own Raspberry Pi 4 drivers "
                 "(`i2c-bcm2711`, `spi-bcm2711`, built unchanged from QNX's source) move it register by register "

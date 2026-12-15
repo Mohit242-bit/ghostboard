@@ -42,7 +42,7 @@ Swapping the driver behind a device path runs QNX's samples, but skips the code 
 | Modelled | its 8 registers, the 16-byte FIFO, clock stretching, and the interrupt QNX's thread waits on with `InterruptWait()` | its 6 registers, two 64-byte FIFOs, a level-triggered interrupt, and DMA channels behind QNX's `get_dmafuncs()` |
 | How the driver reaches it | [`bsc_shim.h`](src/bsp/bsc_shim.h): `in32()`, `out32()`, `mmap_device_io()`, `InterruptAttachThread()`, `InterruptWait()` | [`spi_shim.h`](src/bsp/spi_shim.h): `in32()`, `out32()`, `mmap()`, `InterruptAttachEvent()`, `InterruptUnmask()` |
 | QNX's samples through it | **12 of 12** I2C sample programs | **7 of 7** SPI sample programs, the LED strips by DMA |
-| Faults of its own | `ghost bsc preempt <us>`: hold the driver's thread just after it starts a transfer. `ghost bsc clkt`: a sensor stretches the clock past the timeout | `ghost spi trace`: log every register access |
+| Faults and tools of its own | `ghost bsc preempt <us>`: hold the driver's thread just after it starts a transfer. `ghost bsc clkt`: a sensor stretches the clock past the timeout | `ghost spi trace`: log every register access |
 
 Then GhostBoard breaks the controller under them (`tests/bsp/run.py`, [full results](docs/bsp.md)):
 
@@ -65,6 +65,17 @@ Then GhostBoard breaks the controller under them (`tests/bsp/run.py`, [full resu
 
 These three are in the board support package's drivers, not in the QNX OS. Recorded on QNX 8.0 with QNX's drivers, to replay in your browser: [the I2C faults](https://mohit242-bit.github.io/ghostboard/demo/?replay=pi4-driver) and [the SPI clock](https://mohit242-bit.github.io/ghostboard/demo/?replay=pi4-spi-driver).
 
+### What the tests run of QNX's drivers
+
+`make bsp-cov` builds the same two drivers with the SDK's gcov counters. [`tests/bsp/cov.py`](tests/bsp/cov.py) runs QNX's samples through them on a healthy board, then GhostBoard's faults and edge cases, and lists [every line](docs/bsp-coverage.md) that ran and every line that did not:
+
+| QNX's driver | Lines with code | Run by QNX's samples on a healthy board | Run once GhostBoard's faults and edge cases are added |
+|---|---|---|---|
+| `i2c-bcm2711` | 307 | 199 (65 %) | 210 (68 %) |
+| `spi-bcm2711` | 435 | 304 (70 %) | 307 (71 %) |
+
+A healthy board never runs the I2C driver's handling of a failing bus: its wait timeout, and its branch for a chip that does not answer. GhostBoard's faults run those 11 lines. What no test reaches is mostly startup options and controllers no board uses, OS calls that fail (a thread, an interrupt or memory the driver cannot get), and the I2C driver's shutdown.
+
 ## What it found
 
 17 defects, none of them in the QNX OS: the 3 above in QNX's Pi 4 drivers, and 14 in QNX's hardware samples and the libraries they link, 7 of those in two new samples tested before they were merged, with no servo controller or motor HAT on hand. Each one came from breaking a virtual part or controller on purpose, and each one went to QNX with a fix.
@@ -78,7 +89,7 @@ These three are in the board support package's drivers, not in the QNX OS. Recor
 
 <img src="docs/media/film-motor.gif" width="560" alt="From the film: a motor asked for throttle -10 spins at -90 %, a bug in QNX's own sample code, found with no motor">
 
-QNX's new motor HAT library turned a negative throttle into a `uint16_t` duty cycle, so -10 % became 90 % and full reverse did not move at all. QNX's own sample looked right on a bench: it asks for -75 % and got 25 % backwards, the same speed as its forward run. Found on a virtual motor HAT and reported as [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9); it is fixed in the library QNX merged.
+QNX's new motor HAT library turned a negative throttle into a `uint16_t` duty cycle, so -10 % became 90 % and full reverse did not move at all. QNX's own sample looked right on a bench: it asks for -75 % and gets 25 % backwards, the same speed as its forward run. Found on a virtual motor HAT and reported as [issue #9](https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/9); it is fixed in the library QNX merged.
 
 All 17, how each was found, and each fix: [below](#all-17-defects).
 
@@ -88,7 +99,7 @@ All 17, how each was found, and each fix: [below](#all-17-defects).
 
 | Criterion | Where to look |
 |---|---|
-| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0 |
+| Technological implementation | Register-level models of the BCM2711's I2C and SPI controllers that run QNX's own Pi 4 drivers unchanged: [the I2C registers](src/bsp/bsc.c#L335-L407), [the interrupt QNX's driver waits on](src/bsp/bsc.c#L408-L433), [the SPI registers](src/bsp/spi.c#L501-L573), [its level-triggered interrupt](src/bsp/spi.c#L574-L639) and [DMA behind QNX's `get_dmafuncs()`](src/bsp/spi.c#L640-L789). A [`/dev/gpio/msg` resource manager](src/ghostd/gpio.c#L79-L181) that sends [pin edges as pulses](src/ghostd/gpio.c#L40-L78). 25 [part models](src/parts), checked against [real chips](#can-a-virtual-board-be-trusted). [31 of 31](#every-result) samples on QNX 8.0, and [gcov's count](#what-the-tests-run-of-qnxs-drivers) of the lines the tests run in QNX's two drivers |
 | Design | One command for the whole bench ([`tools/ghost`](tools/ghost)), a web bench served from QNX, a phone as the sensors, hardware tests as text files ([`scenarios/`](scenarios)), new I2C chips with no C code ([`chips/`](chips)), a [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) and [recorded sessions](https://mohit242-bit.github.io/ghostboard/demo/) that need nothing installed |
 | Potential impact | Failure paths tested before the boards exist, on the code QNX publishes: [17 defects](#all-17-defects) found in its samples and Pi 4 drivers, 8 pull requests and 3 issues sent, and the PCA9685 sample's author asked for the fixes as a pull request. Every step is [dated and public](#timeline). It works because on QNX a driver is a process: virtual hardware needs no change to the kernel |
 | Innovation & AI creativity | QNX's own BSP drivers on virtual silicon that can hold their thread at the moment that matters, or stretch the clock past its timeout. A coding agent can run the bench through the MCP server in [`tools/ghost_mcp.py`](tools/ghost_mcp.py): start samples, set inputs, inject faults, read the bus |
@@ -130,7 +141,7 @@ Each program ran on a healthy virtual board; then GhostBoard injected one fault,
 ## Who it is for
 
 - **Teams building on QNX before the boards exist**, or while boards are shared: the failure paths get tested early, not last.
-- **Safety-critical work.** Safety standards for road vehicles, such as ISO 26262, list fault injection among their test methods. GhostBoard injects faults on demand and repeats them exactly, with no real device at risk.
+- **Safety-critical work.** Safety standards for road vehicles, such as ISO 26262, list fault injection among their test methods, and ask for a measure of how much of the code the tests run. GhostBoard injects faults on demand and repeats them exactly, with no real device at risk, and [counts the lines](#what-the-tests-run-of-qnxs-drivers) its tests run in QNX's own Pi 4 drivers.
 - **People learning QNX.** The [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) needs no board: 21 steps, from blinking an LED to QNX's own Pi 4 I2C driver failing on command, with a quiz and a script that checks your work.
 
 ## Try it
@@ -184,6 +195,7 @@ Every step is public and dated: commits in this repository, and pull requests an
 | `pidin` chains of blocked processes, followed to the one that is stuck | [`tools/why.py`](tools/why.py) |
 | QNX's Pi 4 I2C driver, unchanged: its `InterruptAttachThread()` / `InterruptWait()` interrupt thread runs against the controller model | [`src/bsp/bsc.c`](src/bsp/bsc.c), [`tools/fetch-bsp.sh`](tools/fetch-bsp.sh) |
 | QNX's Pi 4 SPI driver, unchanged: `InterruptAttachEvent()` with the bus's semaphore event, `InterruptUnmask()` for a level-triggered line, and its DMA path through `get_dmafuncs()` of `<hw/dma.h>` | [`src/bsp/spi.c`](src/bsp/spi.c), [`src/bsp/spi_shim.h`](src/bsp/spi_shim.h) |
+| The SDK's gcov on QNX's two Pi 4 drivers: built with `-fprofile-arcs`, their counters written when GhostBoard stops them, by a thread that takes `SIGTERM` with `sigwait()` | [`src/bsp/cov.c`](src/bsp/cov.c), [`tests/bsp/cov.py`](tests/bsp/cov.py) |
 
 ## Check the claims yourself
 
@@ -195,6 +207,7 @@ Every step is public and dated: commits in this repository, and pull requests an
 | QNX's samples run unmodified | `tests/conformance/run.py` | `31 of 31 official sample programs pass` |
 | Defect C is real, and the fix works | `tests/chaos/campaign.py sht3x` | `silent corruption` under `bitflip` for QNX's sample; `detected` with the fix |
 | QNX's own Pi 4 I2C and SPI drivers run on GhostBoard, and defects O, P and Q are real | `make bsp && tools/ghost deploy && tests/bsp/run.py` | `12 of 12 official I2C sample programs pass through QNX's own Raspberry Pi 4 I2C driver; 6 of 6 fault checks behave as expected` and `7 of 7 official SPI sample programs pass through QNX's own Raspberry Pi 4 SPI driver; 5 of 5 clock checks behave as expected` |
+| How much of QNX's two drivers the tests run | `make bsp bsp-cov && tests/bsp/cov.py` | each driver's lines of code, and how many ran on a healthy board and with faults, as in [the recorded run](docs/bsp-coverage.md) |
 | The QNX calls are where this page says | `grep -n -e resmgr_attach -e MsgDeliverEvent -e "MsgSend(" -e procmgr_ability src/*/*.c` | the files in [QNX parts used](#qnx-parts-used) |
 
 The conformance, campaign and BSP commands need QNX running: `tools/ghost up && tools/ghost deploy` first.

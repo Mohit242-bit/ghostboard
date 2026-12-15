@@ -28,7 +28,7 @@ CORE_OBJ  := $(patsubst src/%.c,$(OUT)/obj/%.o,$(CORE_SRC))
 GHOSTD_SRC := $(wildcard src/ghostd/*.c)
 GHOSTD_OBJ := $(patsubst src/%.c,$(OUT)/obj/%.o,$(GHOSTD_SRC)) $(OUT)/obj/web_index.o
 
-.PHONY: all test samples clean check-env fuzz realchips bsp
+.PHONY: all test samples clean check-env fuzz realchips bsp bsp-cov
 all: check-env $(OUT)/ghostd $(OUT)/i2c-ghost $(OUT)/spi-ghost
 
 check-env:
@@ -105,6 +105,35 @@ $(OUT)/spi-bcm2711: $(BSP)/spi/xfer.c $(OUT)/obj/bsp/spi.o src/bsp/spi_shim.h
 $(OUT)/spi-bcm2711-fixed: $(BSP)/spi-fixed/xfer.c $(OUT)/obj/bsp/spi.o src/bsp/spi_shim.h
 	$(QCC) -std=gnu11 -O2 -g -include src/bsp/spi_shim.h -I$(BSP)/include -o $@ \
 		$(addprefix $(BSP)/spi-fixed/,$(BSP_SPI_SRC)) $(OUT)/obj/bsp/spi.o -lio-spi -lslog2 -lsecpol
+
+# Coverage builds of the same two drivers, for tests/bsp/cov.py: QNX's
+# source unchanged, compiled with gcov's counters, which src/bsp/cov.c writes
+# when the driver is stopped. `ghost deploy` never installs them. Keep -O2,
+# as in the normal builds: at -O0 the SPI driver is slow enough under QEMU
+# to miss its own short transfer timeouts, and QNX's MAX7219 sample fails.
+COV := $(OUT)/cov
+
+bsp-cov: check-env $(COV)/i2c-bcm2711 $(COV)/spi-bcm2711
+
+$(COV)/cov.o: src/bsp/cov.c
+	@mkdir -p $(COV)
+	$(QCC) -std=gnu11 -O2 -c -o $@ $<
+
+$(COV)/i2c-%.o: $(BSP)/i2c/wait.c src/bsp/bsc_shim.h
+	@mkdir -p $(COV)
+	$(QCC) -std=gnu11 -O2 -g -fprofile-arcs -ftest-coverage -include src/bsp/bsc_shim.h -I$(BSP)/include \
+		-c -o $@ $(BSP)/i2c/$*.c
+
+$(COV)/spi-%.o: $(BSP)/spi/xfer.c src/bsp/spi_shim.h
+	@mkdir -p $(COV)
+	$(QCC) -std=gnu11 -O2 -g -fprofile-arcs -ftest-coverage -include src/bsp/spi_shim.h -I$(BSP)/include \
+		-c -o $@ $(BSP)/spi/$*.c
+
+$(COV)/i2c-bcm2711: $(addprefix $(COV)/i2c-,$(BSP_SRC:.c=.o)) $(COV)/cov.o $(OUT)/obj/bsp/bsc.o
+	$(QCC) -fprofile-arcs -o $@ $^ -li2c-master -lsecpol
+
+$(COV)/spi-bcm2711: $(addprefix $(COV)/spi-,$(BSP_SPI_SRC:.c=.o)) $(COV)/cov.o $(OUT)/obj/bsp/spi.o
+	$(QCC) -fprofile-arcs -o $@ $^ -lio-spi -lslog2 -lsecpol
 
 samples: check-env
 	tools/build-samples.sh $(ARCH)

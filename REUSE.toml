@@ -24,6 +24,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = ["2026 Mohit Rawat", "2022 BlackBerry Limited"]
 SPDX-License-Identifier = "Apache-2.0"
 
+# The coverage report quotes lines of QNX's two Pi 4 drivers.
+[[annotations]]
+path = "docs/bsp-coverage.md"
+precedence = "aggregate"
+SPDX-FileCopyrightText = ["2026 Mohit Rawat", "2020, 2025 QNX Software Systems", "2022 BlackBerry Limited"]
+SPDX-License-Identifier = "Apache-2.0"
+
 [[annotations]]
 path = "docs/upstream/**"
 precedence = "aggregate"

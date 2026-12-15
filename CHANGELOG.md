@@ -6,6 +6,7 @@ All notable changes to GhostBoard are in this file. The format follows [Keep a C
 
 ### Added
 
+- `make bsp-cov` and `tests/bsp/cov.py`: QNX's two Pi 4 drivers built with the SDK's gcov counters, and a line-by-line count of what the tests run in them, on a healthy board and with GhostBoard's faults ([`docs/bsp-coverage.md`](docs/bsp-coverage.md)).
 - `tests/conformance/scenario.py --junit FILE` writes a JUnit report, one test case a scenario, so a CI system can show each hardware test and its failure.
 
 ### Changed

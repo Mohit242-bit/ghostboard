@@ -13,6 +13,8 @@ All notable changes to GhostBoard are in this file. The format follows [Keep a C
 - `CHANGELOG.md`, `SECURITY.md`, `CONTRIBUTING.md`, and forms for issues and pull requests. Private vulnerability reporting is on.
 - Licensing in [REUSE](https://reuse.software) form: `LICENSES/`, `REUSE.toml`, and a copyright line in every source file's header.
 - CI checks every file's licence with the REUSE tool, and checks that `tools/diagrams.py` draws the diagrams that are committed.
+- The [codelab](docs/codelab/ghostboard-no-hardware.md) goes deeper, from 14 steps to 21. New steps: a look at the board's processes and paths, and QNX's own Pi 4 I2C driver with defects **O** and **P** on command. A quiz and its answers follow, then an exercise that catches defect **F** with a test and fixes it with `TimerTimeout()`, and a troubleshooting table. Three new diagrams.
+- [`tools/check-codelab`](tools/check-codelab) checks a learner's work in the codelab, and says which step to go back to.
 
 ### Changed
 

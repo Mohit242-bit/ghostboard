@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Check your work in the codelab "Run QNX's Raspberry Pi Hardware Samples
+with No Hardware" (docs/codelab/ghostboard-no-hardware.md).
+
+Run it from the repository's root, with QNX running (tools/ghost up):
+
+    tools/check-codelab
+
+It checks what the codelab's steps leave behind: QNX answers, no driver is
+left frozen, GhostBoard's drivers start under SLM, your copy of QNX's
+temperature sample checks the SHT3x's CRC, it is on the target, and your
+test passes on your fix and fails on QNX's original. It starts the board
+temp-humidity-sht3x to do so, and its test runs stop it again, as
+tests/conformance/scenario.py always does. Each check that fails says which
+step to go back to. The exit status is 0 when every check passes.
+
+SPDX-FileCopyrightText: 2026 Mohit Rawat
+SPDX-License-Identifier: Apache-2.0
+"""
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GHOST = os.path.join(ROOT, "tools", "ghost")
+SCENARIO = os.path.join(ROOT, "tests", "conformance", "scenario.py")
+WORK = os.path.join(ROOT, "work")
+
+
+def ghost(*args, timeout=60):
+    """Run tools/ghost; return (exit status, output)."""
+    try:
+        r = subprocess.run([GHOST, *args], capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return 1, "timed out"
+
+
+def scenario(path):
+    r = subprocess.run([sys.executable, SCENARIO, path], capture_output=True, text=True, timeout=180,
+                       stdin=subprocess.DEVNULL)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def check_target():
+    status, out = ghost("sh", "uname -sr", timeout=30)
+    if status == 0 and "QNX" in out:
+        return True, "QNX answers: %s" % out.strip()
+    return False, "QNX does not answer. Go back to \"Boot QNX\": tools/ghost up, then tools/ghost deploy"
+
+
+def check_drivers():
+    status, out = ghost("start", "temp-humidity-sht3x", timeout=120)
+    if status:
+        return False, "the board does not start: %s. Run tools/ghost deploy, then try again" % (
+            out.strip().splitlines() or ["no output"])[-1][:160]
+    status, out = ghost("sh", "pidin ar")
+    if status:
+        return False, "pidin failed: %s" % out.strip()[:200]
+    names = {os.path.basename(line.split()[1]) for line in out.splitlines()[1:] if len(line.split()) > 1}
+    i2c = "i2c-ghost" if "i2c-ghost" in names else "i2c-bcm2711" if "i2c-bcm2711" in names else None
+    spi = "spi-ghost" if "spi-ghost" in names else "spi-bcm2711" if "spi-bcm2711" in names else None
+    missing = [n for n, ok in (("ghostd", "ghostd" in names), ("an I2C driver", i2c), ("an SPI driver", spi),
+                               ("slm", "slm" in names)) if not ok]
+    if missing:
+        return False, "not running after the board started: %s. Look at /data/ghostboard/slm.log: " \
+                      "tools/ghost sh 'cat /data/ghostboard/slm.log'" % ", ".join(missing)
+    return True, "the board starts: ghostd, %s and %s run, supervised by slm" % (i2c, spi)
+
+
+def check_not_frozen():
+    status, out = ghost("sh", "pidin ar")
+    names = {os.path.basename(line.split()[1]) for line in out.splitlines()[1:] if len(line.split()) > 1}
+    if "ghostd" not in names:
+        return True, "no driver is left frozen (no board is running)"
+    # ghostd serves the bench page. A frozen ghostd cannot answer it; a thread
+    # blocked when it froze only shows STOPPED in pidin once something wakes it.
+    port = os.environ.get("GHOST_HTTP_PORT", "8080")
+    try:
+        urllib.request.urlopen("http://127.0.0.1:%s/api/state" % port, timeout=3).read()
+    except Exception:
+        return False, "ghostd does not answer, so it is probably still frozen. Go back to \"Freeze a driver\": " \
+                      "tools/ghost thaw ghostd"
+    return True, "no driver is left frozen: ghostd answers"
+
+
+def check_source():
+    path = os.path.join(WORK, "my-sht3x.c")
+    if not os.path.isfile(path):
+        return False, "work/my-sht3x.c is missing. Go back to \"Fix QNX's sample\""
+    src = open(path, encoding="utf-8", errors="replace").read()
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.S)  # comments do not count
+    needed = {"the polynomial 0x31": r"0x31\b", "the starting value 0xFF": r"0x[fF]{2}\b",
+              "a check of byte 2, the temperature's CRC": r"rawData\s*\[\s*2\s*\]",
+              "a check of byte 5, the humidity's CRC": r"rawData\s*\[\s*5\s*\]",
+              "the message \"CRC mismatch\"": r"CRC mismatch"}
+    missing = [what for what, rx in needed.items() if not re.search(rx, code)]
+    if missing:
+        return False, "work/my-sht3x.c has no %s. Go back to \"Fix QNX's sample\"" % missing[0]
+    return True, "work/my-sht3x.c checks both CRCs (polynomial 0x31, start 0xFF)"
+
+
+def check_deployed():
+    status, _ = ghost("sh", "test -x /data/ghostboard/samples/my-sht3x")
+    if status:
+        return False, "my-sht3x is not on the target. Build it with qcc, then: tools/ghost put work/my-sht3x"
+    return True, "my-sht3x is on the target"
+
+
+def check_test_passes():
+    path = os.path.join(WORK, "crc.scn")
+    if not os.path.isfile(path):
+        return False, "work/crc.scn is missing. Go back to \"Prove it with a test\""
+    if not re.search(r"^\s*run\s+my-sht3x\s*$", open(path).read(), re.M):
+        return False, "work/crc.scn does not run my-sht3x. Its second line should be: run my-sht3x"
+    if ghost("sh", "test -x /data/ghostboard/samples/my-sht3x")[0]:
+        return False, "work/crc.scn cannot run until my-sht3x is on the target"
+    status, out = scenario(path)
+    if status:
+        return False, "work/crc.scn fails with your fix: %s" % out.splitlines()[-1][:160]
+    return True, "work/crc.scn passes with your fix"
+
+
+def check_test_catches_defect():
+    path = os.path.join(WORK, "crc.scn")
+    if not os.path.isfile(path):
+        return False, "work/crc.scn is missing"
+    original = os.path.join(WORK, ".crc-original.scn")
+    with open(path) as f, open(original, "w") as g:
+        g.write(re.sub(r"^(\s*run\s+)my-sht3x\s*$", r"\1temp-humidity-sht3x", f.read(), flags=re.M))
+    try:
+        status, _ = scenario(original)
+    finally:
+        os.remove(original)
+    if status == 0:
+        return False, "work/crc.scn also passes with QNX's original sample, so it does not catch the defect"
+    return True, "work/crc.scn fails with QNX's original sample: the test catches the defect"
+
+
+CHECKS = [check_target, check_not_frozen, check_drivers, check_source, check_deployed,
+          check_test_passes, check_test_catches_defect]
+
+
+def main():
+    os.chdir(ROOT)
+    print("Checking your codelab work on QNX 8.0...\n")
+    passed = 0
+    for check in CHECKS:
+        try:
+            ok, text = check()
+        except Exception as e:  # a check that cannot run is a failed check, with the reason
+            ok, text = False, "%s could not run: %s" % (check.__name__, e)
+        print("  %-5s %s" % ("ok" if ok else "FAIL", text), flush=True)
+        passed += ok
+        if not ok and check is check_target:
+            break  # nothing else can be checked without QNX
+    print("\n%d of %d checks passed." % (passed, len(CHECKS)))
+    return 0 if passed == len(CHECKS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

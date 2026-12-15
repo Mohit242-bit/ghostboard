@@ -45,11 +45,14 @@ SHT3X: CRC mismatch, reading discarded
 <p class="image-container"><img alt="Each QNX sample opens a /dev path. ghostd answers /dev/gpio/msg, i2c-ghost and spi-ghost answer the I2C and SPI paths and forward to ghostd, which holds the virtual parts" src="img/d027875689187061.png"></p>
 <h2 is-upgraded>What you will do</h2>
 <ol type="1">
+<li>Meet the virtual board: the processes and paths behind it</li>
 <li>Blink an LED and press a button</li>
 <li>Read a light sensor and change what it sees</li>
 <li>Unplug a sensor and add electrical noise</li>
 <li>Fix the temperature sample and prove the fix with a test</li>
 <li>Crash a driver, then freeze one and find who is waiting for whom</li>
+<li>Run QNX&#39;s own Raspberry Pi 4 I2C driver on a model of the Pi&#39;s I2C controller, and make two of its defects happen on command</li>
+<li>Check your work with a script, then, if you like, fix a hang in QNX&#39;s ultrasonic sample on your own</li>
 </ol>
 <h2 is-upgraded>What you will learn about QNX</h2>
 <ul>
@@ -57,17 +60,22 @@ SHT3X: CRC mismatch, reading discarded
 <li>A button press reaches a program as a pulse</li>
 <li>System Launch and Monitor (SLM) restarts a driver that dies</li>
 <li><code>pidin</code> shows which process is blocked on which</li>
+<li>How a QNX I2C driver works its controller: registers through <code>in32()</code> and <code>out32()</code>, and an interrupt thread that waits in <code>InterruptWait()</code></li>
+<li><code>TimerTimeout()</code> puts a time limit on a kernel call that blocks</li>
 </ul>
 <h2 is-upgraded>What you&#39;ll need</h2>
 <ul>
 <li>A QNX Everywhere license for SDP 8.0 (<a href="https://www.qnx.com/products/everywhere/" target="_blank">get one</a>)</li>
 <li>QNX SDP 8.0 installed on a Linux x86_64 host</li>
 <li>QEMU (<code>qemu-system-x86_64</code>), Python 3, git, curl and an SSH client</li>
-<li>About 6 GB of free disk space, and about an hour</li>
+<li>About 6 GB of free disk space</li>
+<li>About an hour and a half, and 15 minutes more for the optional step &#34;Make it yours&#34;</li>
 </ul>
 <aside class="warning"><p> QNX SDP 8.0 does not run on macOS or on ARM hosts. See the QNX documentation for supported hosts. </p>
 </aside>
 <aside class="special"><p> To see what each step looks like before you install anything, open the <a href="https://mohit242-bit.github.io/ghostboard/demo/" target="_blank">recorded QNX sessions</a>. They replay in any browser. </p>
+</aside>
+<aside class="special"><p><strong>If you use an AI assistant:</strong> GhostBoard includes an MCP server, so an assistant such as Claude Code can work the virtual board itself. It can start a board, install and run a program on QNX, change what a sensor senses, inject a fault, read the bus log and grade a sample with the fault campaign. Open the repository in the assistant: the <code>.mcp.json</code> in its root registers the server, <code>tools/ghost_mcp.py</code>, which acts only on your QNX virtual machine. Tell the assistant three facts about QNX 8.0 that assistants often get wrong. Build with <code>qcc -Vgcc_ntox86_64</code> after sourcing <code>qnxsdp-env.sh</code>, not with <code>gcc</code>. A QNX driver is a process, which a program reaches with <code>open()</code> on its path and then <code>devctl()</code> or <code>MsgSend()</code>. And <code>TimerTimeout()</code> limits how long a blocking kernel call waits. </p>
 </aside>
 
 
@@ -114,8 +122,55 @@ make samples
 tools/ghost deploy
 </code></pre>
 <p>The first run builds a QNX 8.0 image with <code>mkqnximage</code> and boots it in QEMU, which takes a few minutes. SSH and the web page are forwarded to <code>127.0.0.1</code> only.</p>
-<aside class="warning"><p> If <code>tools/ghost up</code> says it cannot reach the target, look at <code>.dev/serial.log</code>. It holds the QNX boot messages. </p>
+<aside class="warning"><p> If <code>tools/ghost up</code> says it cannot reach the target, look at <code>.dev/serial.log</code>. It holds the QNX boot messages. The step &#34;Troubleshooting&#34; near the end lists more. </p>
 </aside>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Meet the virtual board" duration="4">
+        <p>Before running a sample, look at what you booted. Load a <em>board</em>, a text file that says which virtual parts are wired to which pins and bus addresses:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost start led-blink
+</code></pre>
+<pre><code>GhostBoard running with board &#39;led-blink&#39; (supervised by SLM).
+</code></pre>
+<p><code>tools/ghost sh</code> runs a command on QNX over SSH. Ask which system this is:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost sh &#39;uname -a&#39;
+</code></pre>
+<pre><code>QNX noname 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64
+</code></pre>
+<p>QNX 8.0, on a virtual x86_64 PC. Now list the processes that make up the board, with the arguments each one was started with:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost sh &#39;pidin ar&#39; | grep -e slm -e ghostd -e i2c- -e spi-
+</code></pre>
+<pre><code>108544022 /data/ghostboard/bin/slm /data/ghostboard/slm.xml
+108556309 ghostd -b /data/ghostboard/boards/led-blink.conf -U 1100:1100
+108556312 i2c-ghost -b 1
+108556313 spi-ghost -c /data/ghostboard/boards/spi.conf
+</code></pre>
+<p>Your process IDs will differ. There are four ordinary processes. <code>slm</code>, QNX&#39;s System Launch and Monitor, started the other three and watches them. <code>ghostd</code> read the board file, and <code>-U 1100:1100</code> tells it to give up root once it has registered its path. Each driver registered a path in <code>/dev</code>, the same path QNX&#39;s drivers register on a Raspberry Pi:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost sh &#39;ls /dev/gpio /dev/i2c1 /dev/io-spi/spi0&#39;
+</code></pre>
+<pre><code>/dev/i2c1
+
+/dev/gpio:
+msg
+
+/dev/io-spi/spi0:
+dev0
+dev1
+</code></pre>
+<p><code>ghostd</code> answers <code>/dev/gpio/msg</code>, <code>i2c-ghost</code> answers <code>/dev/i2c1</code>, and <code>spi-ghost</code> answers SPI bus 0, with one device for each of its two chip selects. A program that opens one of these paths and sends a message reaches the process behind it. On QNX that is all a driver is.</p>
+<p>GhostBoard has 26 types of part, from an LED to a two-wheeled robot. List them:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost parts | python3 -c &#39;import json, sys; [print(p[&#34;type&#34;], &#34;-&#34;, p[&#34;summary&#34;]) for p in json.load(sys.stdin)]&#39;
+</code></pre>
+<pre><code>led - Single LED on one GPIO pin
+rgbled - Four-wire RGB LED on three GPIO pins
+relay - Relay module switching a load (active=low for low-triggered modules)
+button - Push button to ground (or to 3V3 with active=high)
+pir - PIR motion sensor (HC-SR501 style digital output)
+...
+</code></pre>
+<p>The files in <code>boards/</code> wire some of them up, most of them to match one of QNX&#39;s hardware samples.</p>
 
 
       </google-codelab-step>
@@ -304,6 +359,104 @@ ghostd (pid 22245399) is stopped. Everything that waits for it waits until it co
 
       </google-codelab-step>
     
+      <google-codelab-step label="Run QNX&#39;s own Pi 4 I2C driver" duration="10">
+        <p>So far <code>i2c-ghost</code>, GhostBoard&#39;s own thin driver, has answered <code>/dev/i2c1</code>. On a Raspberry Pi 4 it is QNX&#39;s driver <code>i2c-bcm2711</code>, from QNX&#39;s <a href="https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4" target="_blank">board support package for the Pi 4</a>. That driver works the Pi&#39;s I2C controller, the BSC, through its registers. GhostBoard can run it, unchanged, on a model of that controller:</p>
+<p class="image-container"><img alt="The sample opens /dev/i2c1, served by i2c-bcm2711 from QNX. Its register reads and writes and its interrupt waits go through bsc_shim.h to the BSC1 model, which passes the bytes to ghostd" src="img/c99d9b7bc66b615a.png"></p>
+<p>Build it and copy it to the target:</p>
+<pre><code language="language-bash" class="language-bash">make bsp
+tools/ghost deploy
+</code></pre>
+<p><code>make bsp</code> downloads the driver&#39;s source from QNX&#39;s repository at a pinned commit and checks the SHA-256 of every file. Then it builds the driver twice with <code>qcc</code>: as QNX published it, and with GhostBoard&#39;s fixes for the two defects you are about to see. Each of the driver&#39;s source files is compiled with <code>-include src/bsp/bsc_shim.h</code>. That header sends the driver&#39;s register reads and writes, <code>in32()</code> and <code>out32()</code>, and its interrupt waits, <code>InterruptWait()</code>, to the controller model in <code>src/bsp/bsc.c</code>. No line of QNX&#39;s driver is changed.</p>
+<p>Start the light-sensor board with QNX&#39;s driver in place of <code>i2c-ghost</code>, and look at who serves <code>/dev/i2c1</code> now:</p>
+<pre><code language="language-bash" class="language-bash">GHOST_I2C=bsp tools/ghost start light-sensor-bh1750
+tools/ghost sh &#39;pidin ar&#39; | grep i2c-
+</code></pre>
+<pre><code>107532312 i2c-bcm2711 -p 0xfe804000
+</code></pre>
+<p><code>0xfe804000</code> is the address of the BSC1 controller&#39;s registers on a Pi 4. Run the sample:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost tty /data/ghostboard/samples/light-sensor-bh1750
+</code></pre>
+<p>It prints <code>lux: 300</code>, as before: the same program and the same path, now through QNX&#39;s real driver and a model of the silicon.</p>
+<h2 is-upgraded>A sensor that holds the clock too long</h2>
+<p>An I2C sensor may hold the clock line low while it gets its data ready. If it holds it too long, the controller gives up and sets the <code>CLKT</code> bit, <em>clock stretch timeout</em>, in its status register. With the sample still running, in another terminal:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost bsc clkt
+tools/ghost set light lux 1234
+</code></pre>
+<p>Every transfer now ends in a clock stretch timeout, and the light is 1234 lux. The sample keeps printing:</p>
+<pre><code>lux: 300
+lux: 300
+lux: 300
+</code></pre>
+<p>There is no error. The driver reports each failed read as a success, and the sample prints the last reading it had. This is defect P:</p>
+<p class="image-container"><img alt="Bits 9 to 0 of the status register. The driver reads it through the mask 0x1FF, which keeps bits 8 to 0, then tests for CLKT, which is bit 9, so the test is never true" src="img/f98f3df6fb026084.png"></p>
+<p>Remove the fault:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost bsc none
+</code></pre>
+<p>The sample prints <code>lux: 1234</code> at once. Stop it with Ctrl+C.</p>
+<h2 is-upgraded>A thread that runs late</h2>
+<p>On a busy system, a higher-priority thread can hold up the driver&#39;s thread at any moment. <code>tools/ghost bsc preempt 2000</code> holds it for 2 ms just after it starts a transfer:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost set light lux 300
+tools/ghost bsc preempt 2000
+tools/ghost run light-sensor-bh1750 2
+</code></pre>
+<p><code>tools/ghost run</code> runs a program on QNX for a number of seconds and prints what it printed:</p>
+<pre><code>error with devctl: Input/output error
+Failed to write byte
+</code></pre>
+<p>The bench page tells a different story. The newest entry in its log is <code>i2c1 0x23 light: write [10]</code>: the sensor received the command <code>10</code>, <em>start measuring</em>, and the driver reported that the write failed. This is defect O, a lost wake-up:</p>
+<p class="image-container"><img alt="The thread that starts the transfer is held for 2 ms. Meanwhile the transfer ends and the interrupt thread signals a condition variable nobody is waiting on yet. The thread then waits for a signal that already came, and times out" src="img/a9ca38c12725cd56.png"></p>
+<p>When a transfer ends, the driver&#39;s interrupt thread signals a condition variable. The thread that started the transfer waits on it, with no flag to check first. If the transfer ends before that thread reaches its wait, the signal is lost, and the wait ends in a timeout.</p>
+<h2 is-upgraded>The fixed driver</h2>
+<p>Start the board again with the fixed build, <code>bsp-fixed</code>, and hold its thread the same way:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost bsc none
+GHOST_I2C=bsp-fixed tools/ghost start light-sensor-bh1750
+tools/ghost bsc preempt 2000
+tools/ghost run light-sensor-bh1750 2
+</code></pre>
+<pre><code>lux: 300
+lux: 300
+lux: 300
+</code></pre>
+<p>No errors. Now the clock stretch timeout:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost bsc clkt
+tools/ghost run light-sensor-bh1750 2
+</code></pre>
+<pre><code>error with devctl: Input/output error
+Failed to write byte
+</code></pre>
+<p>The sample is told the transfer failed, which is the truth. Remove the fault:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost bsc none
+</code></pre>
+<p>Both fixes are short, in <code>src/bsp/fixes.patch</code>. They were sent to QNX as <a href="https://github.com/qnx/bsp_raspberrypi-bcm2711-rpi4/pull/2" target="_blank">a pull request to the board support package</a>.</p>
+<aside class="special"><p> These defects are in the board support package&#39;s driver, not in the QNX OS. On a real Pi a program would meet them only now and then: under load, or with a slow sensor. Here each one happens on command, every time, so a fix can be tested. </p>
+</aside>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Check your work" duration="3">
+        <p><code>tools/check-codelab</code> checks what the steps so far have left behind: QNX answers, no driver is still frozen, the board&#39;s drivers start under SLM, <code>work/my-sht3x.c</code> checks both CRCs, <code>my-sht3x</code> is on the target, and <code>work/crc.scn</code> passes on your fix and fails on QNX&#39;s original.</p>
+<pre><code language="language-bash" class="language-bash">tools/check-codelab
+</code></pre>
+<pre><code>Checking your codelab work on QNX 8.0...
+
+  ok    QNX answers: QNX 8.0.0
+  ok    no driver is left frozen: ghostd answers
+  ok    the board starts: ghostd, i2c-ghost and spi-ghost run, supervised by slm
+  ok    work/my-sht3x.c checks both CRCs (polynomial 0x31, start 0xFF)
+  ok    my-sht3x is on the target
+  ok    work/crc.scn passes with your fix
+  ok    work/crc.scn fails with QNX&#39;s original sample: the test catches the defect
+
+7 of 7 checks passed.
+</code></pre>
+<p>It takes about ten seconds, most of them spent running your test twice on QNX. A check that fails says which step to go back to, for example:</p>
+<pre><code>  FAIL  ghostd does not answer, so it is probably still frozen. Go back to &#34;Freeze a driver&#34;: tools/ghost thaw ghostd
+</code></pre>
+
+
+      </google-codelab-step>
+    
       <google-codelab-step label="How it works" duration="4">
         <p>On QNX a driver is a normal process. A <em>resource manager</em> registers a path in <code>/dev</code>; when a program opens it and sends a message, QNX delivers the message to that process and waits for its reply. The program cannot tell whether the process behind the path is talking to a chip or to a model of one.</p>
 <ul>
@@ -311,7 +464,148 @@ ghostd (pid 22245399) is stopped. Everything that waits for it waits until it co
 <li>I2C and SPI: <code>i2c-ghost</code> and <code>spi-ghost</code> are built on QNX&#39;s driver frameworks, <code>libi2c-master</code> and <code>libio-spi</code>. The frameworks create <code>/dev/i2c1</code> and <code>/dev/io-spi/...</code> and handle <code>devctl()</code>. The two drivers forward each transfer to <code>ghostd</code> with <code>MsgSend()</code>.</li>
 <li>Each chip is a small model that reads and writes registers like the real part.</li>
 <li><code>ghostd</code> needs root only to register its paths. Then it calls <code>procmgr_ability()</code> to lock spawning, forking, <code>setuid()</code> and path registration, and runs as an unprivileged user, because it is the process that serves the web page.</li>
+<li>With <code>GHOST_I2C=bsp</code> or <code>GHOST_SPI=bsp</code>, QNX&#39;s own Pi 4 drivers take the place of <code>i2c-ghost</code> and <code>spi-ghost</code>. They run on models of the BCM2711&#39;s I2C and SPI controllers, register by register, in <code>src/bsp/</code>. A header included before each of the driver&#39;s files sends its register accesses and interrupt waits to the models. The drivers&#39; own code is not changed, so their state machines, FIFO handling, timeouts and error paths all run.</li>
 </ul>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Check what you understood" duration="5">
+        <p>Answer these from what you saw. The answers are in the step &#34;Answers&#34;, after &#34;Make it yours&#34;.</p>
+<ol type="1">
+<li><code>led-blink</code> turns its LED on by sending a message to <code>/dev/gpio/msg</code>. Which process receives that message here, and which would receive it on a Raspberry Pi?</li>
+<li><code>led-button</code> does not read the button&#39;s pin in a loop. How does it learn that you pressed the button?</li>
+<li>QNX&#39;s SHT3x sample printed wrong temperatures when there was noise. What does the sensor send that would have let the sample notice?</li>
+<li>After <code>tools/ghost crash i2c-ghost</code>, which process started a new <code>i2c-ghost</code>? And why did no program that does not use I2C notice anything?</li>
+<li>In <code>pidin</code>, <code>my-sht3x</code> was <code>REPLY</code> blocked on <code>i2c-ghost</code>. What had <code>my-sht3x</code> done, and what was it waiting for?</li>
+<li>During a clock stretch timeout, QNX&#39;s Pi 4 I2C driver let the sample print <code>lux: 300</code> with no error. Which bit of the status register did the driver never see, and why?</li>
+<li>With <code>tools/ghost bsc preempt 2000</code>, the sensor received the command, but the driver reported that the write failed. What was lost?</li>
+<li><code>work/crc.scn</code> passes on your fix and fails on QNX&#39;s original. Why does it need no sensor, and why does that matter?</li>
+</ol>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Make it yours" duration="15">
+        <p>This step is optional: three things to try on your own.</p>
+<h2 is-upgraded>Catch and fix a hang</h2>
+<p>QNX&#39;s ultrasonic sample measures distance with an HC-SR04. It sends a trigger pulse, then waits for pulses that say the echo pin rose and fell. Save this test as <code>work/echo.scn</code>:</p>
+<pre><code>board ultrasonic
+run ultrasonic
+expect output ~ Distance: [45]\d\.\d+ cm within 5
+set sonar fault unplugged
+wait 2
+set sonar fault none
+set sonar distance 120
+expect output ~ Distance: 1[0-2]\d\.\d+ cm within 6
+</code></pre>
+<p>It measures 50 cm, unplugs the sensor for two seconds, plugs it back in at 120 cm and expects the sample to measure again. Run it on QNX&#39;s sample:</p>
+<pre><code language="language-bash" class="language-bash">tests/conformance/scenario.py work/echo.scn
+</code></pre>
+<pre><code>FAIL echo.scn                           echo.scn:8: expect output ~ Distance: 1[0-2]\d\.\d+ cm within 6 -&gt; timed out waiting for: output ~ Distance: 1[0-2]\d\.\d+ cm
+</code></pre>
+<p>One lost echo, and the sample waits forever: <code>MsgReceivePulse()</code> blocks until a pulse arrives, and none will. This is the defect GhostBoard reported to QNX as <a href="https://github.com/qnx/Raspberry-Pi-Hardware-Component-Samples/issues/8" target="_blank">issue #8</a>. Make the sample measure again when an echo does not come:</p>
+<ol type="1">
+<li>Copy <code>third_party/hcs/hc-sr04_ultrasonic_sensor/c/src/Ultrasonic.c</code> to <code>work/my-sonar.c</code>.</li>
+<li>Put a time limit on <code>MsgReceivePulse()</code>. On QNX that is <code>TimerTimeout()</code> with <code>_NTO_TIMEOUT_RECEIVE</code>, called just before it: if nothing arrives in time, the receive fails with <code>ETIMEDOUT</code>.</li>
+<li>On a timeout, start a new measurement, the way the loop does after a good reading.</li>
+<li>Build it, copy it to the target, change <code>run ultrasonic</code> to <code>run my-sonar</code> in <code>work/echo.scn</code>, and run the test again.</li>
+</ol>
+<pre><code language="language-bash" class="language-bash">qcc -Vgcc_ntox86_64 -O1 -Ithird_party/hcs/common/system/gpio -Ithird_party/hcs/common/rpi_gpio/public \
+    -o work/my-sonar work/my-sonar.c third_party/hcs/common/rpi_gpio/rpi_gpio.c
+tools/ghost put work/my-sonar
+tests/conformance/scenario.py work/echo.scn
+</code></pre>
+<p>One answer is in the step &#34;Answers&#34;.</p>
+<h2 is-upgraded>Grade a sample</h2>
+<p>The fault campaign runs a sample against every fault and grades what it does:</p>
+<pre><code language="language-bash" class="language-bash">tests/chaos/campaign.py ultrasonic
+</code></pre>
+<p>It takes under a minute, and grades QNX&#39;s ultrasonic sample on the two faults a GPIO part can have:</p>
+<pre><code>ultrasonic                     unplugged  hang                               DOES NOT RECOVER  1 lines during the fault: 0 correct, 0 old, 0 wrong, 0 error reports
+ultrasonic                     glitch     silent corruption                  DOES NOT RECOVER  370 lines during the fault: 0 correct, 1 old, 73 wrong, 0 error reports; e.g. &#39;Distance: 1.50 cm&#39;
+</code></pre>
+<p>The second line is a different problem: with noise on the echo pin, the sample prints wrong distances as if they were real. Run <code>tests/chaos/campaign.py</code> with no argument to grade every sample.</p>
+<h2 is-upgraded>Run QNX&#39;s Pi 4 SPI driver</h2>
+<p><code>GHOST_SPI=bsp</code> runs QNX&#39;s <code>spi-bcm2711</code>, unchanged, on GhostBoard&#39;s model of the Pi&#39;s SPI controller, DMA included. Run QNX&#39;s joystick sample through it:</p>
+<pre><code language="language-bash" class="language-bash">GHOST_SPI=bsp tools/ghost start mcp3008-joystick
+tools/ghost run mcp3008-joystick 2
+</code></pre>
+<pre><code>Joystick X:  512, Y:  512
+Joystick X:  512, Y:  512
+</code></pre>
+<p>This driver has a defect of its own: the two chip selects share one clock rate, the one set last. The repository&#39;s README shows it, and <code>src/bsp/spi-fixes.patch</code> fixes it.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Answers" duration="3">
+        <ol type="1">
+<li><code>ghostd</code>. On a Raspberry Pi it is QNX&#39;s GPIO resource manager, <code>rpi_gpio</code>. The program cannot tell the difference.</li>
+<li>It asked QNX to send it a pulse whenever the pin changes, then waits in <code>MsgReceivePulse()</code>. Pressing the button sends one pulse and releasing it sends another. In between, the program uses no CPU.</li>
+<li>A CRC byte after each value: a CRC-8 with polynomial 0x31, starting at 0xFF. A reading whose CRC does not match was damaged on the bus.</li>
+<li>SLM, which started the drivers and is set to restart any of them that exits. A QNX driver is a process, outside the kernel, so when it dies only the programs that were talking to it get errors.</li>
+<li>It had sent an I2C read to <code>i2c-ghost</code>, a message sent with <code>MsgSend()</code>, and was waiting for the reply. <code>i2c-ghost</code> had received the message but could not reply yet: it was itself waiting for <code>ghostd</code>, which was stopped.</li>
+<li><code>CLKT</code>, bit 9 (0x200). The interrupt thread reads the status register through the mask <code>0x1FF</code>, which keeps only bits 8 to 0, and then tests the result for <code>CLKT</code>. That test is never true.</li>
+<li>A wake-up. The interrupt thread signaled the condition variable when the transfer ended, before the thread that started the transfer was waiting on it. That thread then waited for a signal that had already come, and timed out.</li>
+<li>GhostBoard plays the sensor: the test injects the fault, reads the program&#39;s output and checks it, the same way every time. So it can run on every change, on any machine, and it covers a fault that a real sensor shows only rarely.</li>
+</ol>
+<p><strong>The hang.</strong> One answer: add <code>#include <errno.h></code>, then put this in place of the call to <code>MsgReceivePulse()</code> and its error check:</p>
+<pre><code language="language-c" class="language-c">        // An echo can be lost. Give each wait 100 ms, then trigger again.
+        uint64_t timeout_ns = 100000000;
+        TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, NULL, &amp;timeout_ns, NULL);
+        if (MsgReceivePulse(chid, &amp;pulse, sizeof(pulse), NULL) == -1)
+        {
+            if (errno == ETIMEDOUT)
+            {
+                printf(&#34;No echo, measuring again\n&#34;);
+                last_trigger_event_time.tv_sec = 0;
+                last_trigger_event_time.tv_nsec = 0;
+                distance = -1.0;
+                check_distance(&amp;distance);
+                continue;
+            }
+            perror(&#34;MsgReceivePulse()&#34;);
+            return EXIT_FAILURE;
+        }
+</code></pre>
+<p>A <code>TimerTimeout()</code> lasts for one kernel call, so it is set again before each <code>MsgReceivePulse()</code>. With it, the sample prints <code>No echo, measuring again</code> while the sensor is unplugged, measures 120 cm once it is back, and the test passes:</p>
+<pre><code>PASS echo.scn                           5.5s
+</code></pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Troubleshooting" duration="2">
+        <table>
+<tr><td colspan="1" rowspan="1"><p>What you see</p>
+</td><td colspan="1" rowspan="1"><p>What to do</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>qcc: command not found</code>, or <code>make</code> says <code>QNX environment not set</code></p>
+</td><td colspan="1" rowspan="1"><p>Run <code>source ~/qnx800/qnxsdp-env.sh</code> in each new terminal</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>make</code> says <code>Missing third-party headers</code></p>
+</td><td colspan="1" rowspan="1"><p>Run <code>tools/fetch-third-party.sh</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>tools/ghost up</code> ends with <code>target did not answer on ssh</code></p>
+</td><td colspan="1" rowspan="1"><p>Read <code>.dev/qemu.out</code>, QEMU&#39;s own messages, then <code>.dev/serial.log</code>, QNX&#39;s boot messages</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>.dev/qemu.out</code> says <code>Could not set up host forwarding rule</code></p>
+</td><td colspan="1" rowspan="1"><p>Another program uses port 2222 or 8080. Run <code>export GHOST_SSH_PORT=2223 GHOST_HTTP_PORT=8081</code>, then <code>tools/ghost up</code>. The bench is then at <code>http://127.0.0.1:8081/</code>. The tests and <code>tools/check-codelab</code> read the same variables</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>Booting takes more than five minutes, and every step is slow</p>
+</td><td colspan="1" rowspan="1"><p>QEMU runs without KVM. Check that <code>/dev/kvm</code> exists and that your user can write to it, usually by being in the <code>kvm</code> group</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>no such board on target</code></p>
+</td><td colspan="1" rowspan="1"><p>Run <code>tools/ghost deploy</code>, which copies the boards and programs to QNX</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>tools/fetch-third-party.sh</code> or <code>make bsp</code> stops while downloading</p>
+</td><td colspan="1" rowspan="1"><p>Both download from github.com. Run the command again once you are online</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p>A program stops printing</p>
+</td><td colspan="1" rowspan="1"><p>Run <code>tools/ghost why <program></code>, which follows the chain of blocked processes</p>
+</td></tr>
+</table>
 
 
       </google-codelab-step>
@@ -325,15 +619,16 @@ tools/ghost down
       </google-codelab-step>
     
       <google-codelab-step label="Summary and next steps" duration="1">
-        <p>You ran QNX&#39;s own hardware samples with no hardware, broke the hardware on purpose, fixed a real defect in a QNX sample and proved the fix with a test, and watched SLM and message passing deal with a driver that crashes and one that hangs.</p>
+        <p>You ran QNX&#39;s own hardware samples with no hardware, broke the hardware on purpose, fixed a real defect in a QNX sample and proved the fix with a test, and watched SLM and message passing deal with a driver that crashes and one that hangs. Then you ran QNX&#39;s own Pi 4 I2C driver on a model of the Pi&#39;s I2C controller and made two of its defects happen on command.</p>
 <ul>
 <li>Run every sample against every fault and get a graded report: <code>tests/chaos/campaign.py</code>.</li>
 <li>Run all of QNX&#39;s hardware samples against the virtual hardware: <code>tests/conformance/run.py</code>.</li>
+<li>Run QNX&#39;s samples through QNX&#39;s own Pi 4 drivers, then break the controllers: <code>tests/bsp/run.py</code>.</li>
 <li>Add a sensor that GhostBoard does not include, from a text file like <code>chips/mcp9808.chip</code>.</li>
-<li>Try the other boards in <code>boards/</code>. Each matches one of QNX&#39;s hardware samples.</li>
+<li>Try the other boards in <code>boards/</code>. Most match one of QNX&#39;s hardware samples.</li>
 <li>Use an Android phone as the sensors: run <code>adb reverse tcp:8080 tcp:8080</code>, then open <code>http://localhost:8080/?phone</code> on the phone. Tilting it moves QNX&#39;s IMU sample, and covering the camera darkens the light sensor.</li>
 </ul>
-<p class="image-container"><img alt="A phone tilted in front of the laptop, with QNX&amp;rsquo;s IMU sample printing the new angles" src="img/de31361940643c82.gif"></p>
+<p class="image-container"><img alt="A phone tilted in front of the laptop, with the IMU sample from QNX printing the new angles" src="img/de31361940643c82.gif"></p>
 
 
       </google-codelab-step>

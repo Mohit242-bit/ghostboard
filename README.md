@@ -145,7 +145,7 @@ Each program ran on a healthy virtual board; then GhostBoard injected one fault,
 
 - **Teams building on QNX before the boards exist**, or while boards are shared: the failure paths get tested early, not last.
 - **Safety-critical work.** Safety standards for road vehicles, such as ISO 26262, list fault injection among their test methods. GhostBoard injects faults on demand and repeats them exactly, with no real device at risk.
-- **People learning QNX.** The [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) needs no board, and the recorded sessions need nothing installed.
+- **People learning QNX.** The [codelab](https://mohit242-bit.github.io/ghostboard/codelab/) needs no board: 21 steps, from blinking an LED to QNX's own Pi 4 I2C driver failing on command, with a quiz and a script that checks your work. The recorded sessions need nothing installed.
 
 ## Try it
 

@@ -47,7 +47,7 @@ SHT3X: CRC mismatch, reading discarded
 <ol type="1">
 <li>Meet the virtual board: the processes and paths behind it</li>
 <li>Blink an LED and press a button</li>
-<li>Read a light sensor and change what it sees</li>
+<li>Read a light sensor and change what it sees, then plant a bug in its program and watch the check catch it</li>
 <li>Unplug a sensor and add electrical noise</li>
 <li>Fix the temperature sample and prove the fix with a test</li>
 <li>Crash a driver, then freeze one and find who is waiting for whom</li>
@@ -201,12 +201,27 @@ tools/ghost tty /data/ghostboard/samples/led-button
 
       </google-codelab-step>
     
-      <google-codelab-step label="Read a sensor" duration="4">
+      <google-codelab-step label="Read a sensor" duration="7">
         <pre><code language="language-bash" class="language-bash">tools/ghost start light-sensor-bh1750
 tools/ghost tty /data/ghostboard/samples/light-sensor-bh1750
 </code></pre>
 <p>The program prints <code>lux: 300</code>. Move the <strong>light</strong> slider in the browser and the number changes. The page&#39;s log shows what crossed the bus, for example <code>i2c1 0x23 light: read [01 68]</code>. The sensor reports 1.2 counts per lux, so 0x0168 = 360 counts = 300 lux.</p>
 <p class="image-container"><img alt="The BH1750 light sensor on the bench, with its slider, and the I2C transfers in the log" src="img/1dd21daf01bbe18a.png"></p>
+<h2 is-upgraded>Break the program, not the hardware</h2>
+<p>A test bench is useful only if a wrong program fails on it. Plant a bug that is easy to make: leave the datasheet&#39;s 1.2 factor out of QNX&#39;s light sensor sample. Build it the way <code>make samples</code> builds QNX&#39;s samples, and put it on the target in place of the real one:</p>
+<pre><code language="language-bash" class="language-bash">mkdir -p work
+sed &#39;s|return lux / 1.2;|return lux;|&#39; third_party/hcs/light-sensor-bh-1750/c/src/light-sensor-bh-1750.c \
+    &gt; work/light-sensor-bh1750.c
+qcc -Vgcc_ntox86_64 -O1 -Ithird_party/hcs/common/rpi_i2c/public \
+    -o work/light-sensor-bh1750 work/light-sensor-bh1750.c third_party/hcs/common/rpi_i2c/rpi_i2c.c
+tools/ghost put work/light-sensor-bh1750
+tests/conformance/run.py light-sensor-bh1750
+</code></pre>
+<p>The check fails: it sets the light to 300 lux and waits for <code>lux: 300</code>, and the program prints <code>lux: 360</code>. Put QNX&#39;s sample back, and the check passes again:</p>
+<pre><code language="language-bash" class="language-bash">tools/ghost put build/x86_64/samples/light-sensor-bh1750
+tests/conformance/run.py light-sensor-bh1750
+</code></pre>
+<p><code>tests/conformance/plant.py</code> does this for 18 bugs in 17 of QNX&#39;s samples, from a part on the wrong pin to a register at the wrong address. GhostBoard&#39;s checks catch 17. The one they miss reads distances 0.9 % short, inside the ultrasonic check&#39;s 3 cm.</p>
 
 
       </google-codelab-step>
